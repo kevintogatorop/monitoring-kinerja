@@ -277,10 +277,23 @@ function publicUser_(u, withEmail) {
 
 function sync_(me, ops, since) {
   var results = [];
+  // 1) Berkas foto/PDF disimpan ke Drive DI LUAR antrean, jadi unggahan dari banyak HP berjalan bersamaan.
+  var prepared = {};
+  ops.forEach(function (op) {
+    if (op.type !== 'bukti.add') return;
+    try { prepared[op.opId] = prepareBukti_(me, op.data || {}); } catch (e) {
+      // gangguan Drive yang tak terduga dianggap sementara: aplikasi akan mengirim ulang
+      prepared[op.opId] = { error: e.code ? e : err_('Gagal menyimpan berkas ke Drive, dicoba lagi otomatis', 'busy') };
+    }
+  });
+  // 2) Pencatatan ke Sheet tetap antre (singkat), supaya baris tidak saling menimpa.
   withLock_(function () {
     ops.forEach(function (op) {
       try {
-        applyOp_(me, op);
+        var p = prepared[op.opId];
+        if (p && p.error) throw p.error;
+        if (op.type === 'bukti.add') saveBuktiRow_(me, op.data || {}, p);
+        else applyOp_(me, op);
         results.push({ opId: op.opId, ok: true });
       } catch (e) {
         results.push({ opId: op.opId, ok: false, error: String(e.message || e), code: e.code || 'error' });
@@ -295,7 +308,7 @@ function applyOp_(me, op) {
   switch (op.type) {
     case 'card.save': return saveCard_(me, d);
     case 'note.add': return addNote_(me, d);
-    case 'bukti.add': return addBukti_(me, d);
+    case 'bukti.add': return saveBuktiRow_(me, d, prepareBukti_(me, d));
     case 'bukti.del': return delBukti_(me, d);
     default: throw err_('Operasi tidak dikenal', 'invalid');
   }
@@ -345,10 +358,12 @@ function addNote_(me, d) {
     isi: isi.slice(0, 5000), waktu: now_() });
 }
 
-function addBukti_(me, d) {
-  if (byId_('Bukti', d.id)) return;
+// Tahap 1 (tanpa antrean): periksa izin lalu simpan berkas ke Drive.
+function prepareBukti_(me, d) {
+  if (!d.id) throw err_('ID bukti kosong', 'invalid');
+  if (byId_('Bukti', d.id)) return { skip: true }; // sudah tersimpan (kiriman ulang)
   var card = byId_('Kartu', d.kartu_id);
-  if (!card) throw err_('Kartu tidak ditemukan', 'invalid');
+  if (!card) return { defer: true }; // kartunya ikut dibuat di kiriman yang sama: proses setelah kartu tersimpan
   if (!canEdit_(me, card.board_id)) throw err_('Tidak punya izin mengunggah bukti', 'denied');
   if (!d.full) throw err_('Berkas kosong', 'invalid');
   var folder = periodFolder_(card.periode || 'tanpa-periode');
@@ -356,13 +371,27 @@ function addBukti_(me, d) {
   var base = safeName_((card.judul || 'kegiatan').slice(0, 40)) + '_' + d.id;
   var ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : mime === 'application/pdf' ? '.pdf' : '';
   var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.full), mime, base + ext));
+  f.setDescription('Bukti kegiatan: ' + card.judul + ' (' + card.periode + ')');
   var thumbId = '';
   if (d.thumb) {
     thumbId = folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.thumb), 'image/jpeg', base + '_kecil.jpg')).getId();
   }
-  f.setDescription('Bukti kegiatan: ' + card.judul + ' (' + card.periode + ')');
-  upsert_('Bukti', { id: d.id, kartu_id: card.id, user_id: me.id, file_id: f.getId(), thumb_id: thumbId,
-    nama: String(d.nama || f.getName()).slice(0, 200), keterangan: String(d.keterangan || '').slice(0, 1000),
+  return { fileId: f.getId(), thumbId: thumbId, name: f.getName(), cardId: card.id };
+}
+
+// Tahap 2 (di dalam antrean): catat barisnya. Bila ternyata sudah tercatat oleh kiriman lain, berkas ganda dibuang.
+function saveBuktiRow_(me, d, p) {
+  if (p && p.defer) {
+    if (!byId_('Kartu', d.kartu_id)) throw err_('Kartu tidak ditemukan', 'invalid');
+    p = prepareBukti_(me, d);
+  }
+  if (!p || p.skip) return;
+  if (byId_('Bukti', d.id)) {
+    [p.fileId, p.thumbId].forEach(function (id) { if (id) try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* abaikan */ } });
+    return;
+  }
+  upsert_('Bukti', { id: d.id, kartu_id: p.cardId, user_id: me.id, file_id: p.fileId, thumb_id: p.thumbId,
+    nama: String(d.nama || p.name).slice(0, 200), keterangan: String(d.keterangan || '').slice(0, 1000),
     waktu: now_(), arsip: '', diubah: now_() });
 }
 
@@ -527,7 +556,8 @@ function cell_(v) {
 }
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  // Tidak dapat giliran dalam 25 detik: kirim tanda "sibuk" agar aplikasi mencoba lagi otomatis.
+  if (!lock.tryLock(25000)) throw err_('Server sedang sibuk, dicoba lagi otomatis', 'busy');
   try {
     // baca ulang data terbaru di dalam kunci
     MEMO_ = {};
@@ -537,10 +567,24 @@ function withLock_(fn) {
     lock.releaseLock();
   }
 }
+// Folder per bulan. Id disimpan agar tidak dicari ulang; pembuatan folder baru dijaga kunci singkat
+// supaya dua unggahan serentak tidak membuat dua folder bernama sama.
 function periodFolder_(periode) {
-  var root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
-  var it = root.getFoldersByName(periode);
-  return it.hasNext() ? it.next() : root.createFolder(periode);
+  var props = PropertiesService.getScriptProperties();
+  var key = 'FOLDER_' + periode;
+  var known = props.getProperty(key);
+  if (known) { try { return DriveApp.getFolderById(known); } catch (e) { /* folder dihapus: buat lagi */ } }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw err_('Server sedang sibuk, dicoba lagi otomatis', 'busy');
+  try {
+    var root = DriveApp.getFolderById(props.getProperty('FOLDER_ID'));
+    var it = root.getFoldersByName(periode);
+    var folder = it.hasNext() ? it.next() : root.createFolder(periode);
+    props.setProperty(key, folder.getId());
+    return folder;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ============================ Utils ============================ */
