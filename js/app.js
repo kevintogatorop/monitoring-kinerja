@@ -869,8 +869,9 @@ async function uploadFiles(cardId, list, keterangan) {
         if (f.size > 8 * 1024 * 1024) { toast(`${f.name}: PDF maksimal 8 MB`, 'error'); continue; }
         full = await fileToBase64(f); mime = 'application/pdf';
       } else if (f.type.startsWith('image/')) {
-        full = await imageToBase64(f, 1600, 0.8);
-        thumb = await imageToBase64(f, 480, 0.7);
+        // cukup jelas untuk bukti, sekitar separuh ukuran sebelumnya (hemat kuota HP dan ruang Drive)
+        full = await imageToBase64(f, 1280, 0.72);
+        thumb = await imageToBase64(f, 400, 0.65);
         nama = `${f.name.replace(/\.\w+$/, '')}.jpg`;
       } else { toast(`${f.name}: jenis berkas tidak didukung`, 'error'); continue; }
       await dispatch('bukti.add', { id: uid('bk'), kartu_id: cardId, nama, keterangan, mime, full, thumb });

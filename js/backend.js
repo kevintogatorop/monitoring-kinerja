@@ -26,8 +26,10 @@ export class RemoteBackend {
     } catch (e) {
       throw new ApiError('Tidak dapat terhubung ke server', 'offline');
     }
+    // Google membalas halaman web (bukan data) saat terlalu banyak permintaan serentak: anggap "sibuk"
+    if (res.status === 429 || res.status >= 500) throw new ApiError('Server sedang sibuk', 'busy');
     let json;
-    try { json = await res.json(); } catch { throw new ApiError('Jawaban server tidak valid', 'error'); }
+    try { json = await res.json(); } catch { throw new ApiError('Server sedang sibuk', 'busy'); }
     if (!json.ok) throw new ApiError(json.error || 'Gagal', json.code || 'error');
     return json;
   }

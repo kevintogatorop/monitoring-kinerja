@@ -126,6 +126,15 @@ export async function dispatch(type, data) {
 }
 
 let syncing = null;
+let busyCount = 0;   // berapa kali berturut-turut server sibuk
+let retryTimer = null;
+// Coba lagi diam-diam: 3 s, 6 s, 12 s, ... maks 60 s, plus acak 0-3 s agar 40 HP tidak serentak mengulang
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  const wait = Math.min(60000, 3000 * 2 ** Math.min(busyCount - 1, 5)) + Math.random() * 3000;
+  retryTimer = setTimeout(sync, wait);
+}
+
 export function sync() {
   if (!state.token || state.needLogin) return Promise.resolve();
   if (syncing) return syncing;
@@ -137,6 +146,7 @@ async function doSync() {
   state.syncing = true;
   emit();
   const errors = [];
+  let busy = false;
   try {
     const ops = await outbox.all();
     const light = ops.filter(o => o.type !== 'bukti.add');
@@ -154,7 +164,7 @@ async function doSync() {
         if (r.ok || r.code === 'denied' || r.code === 'invalid') {
           await outbox.del(op.seq);
           if (!r.ok) errors.push(r.error);
-        }
+        } else if (r.code === 'busy') busy = true; // tetap di antrean, dikirim ulang
       }
       await saveServer(res);
     }
@@ -172,8 +182,15 @@ async function doSync() {
   } catch (e) {
     if (e instanceof ApiError && e.code === 'offline') state.online = false;
     else if (e instanceof ApiError && e.code === 'auth') state.needLogin = true;
+    else if (e instanceof ApiError && e.code === 'busy') busy = true;
     else errors.push(e.message);
   } finally {
+    if (busy) {
+      busyCount++;
+      scheduleRetry();
+      // pesan hanya sekali, setelah 3 kali berturut-turut sibuk; data tetap aman di HP
+      if (busyCount === 3) errors.push('Server sedang sibuk. Perubahan tersimpan di HP dan akan terkirim otomatis.');
+    } else busyCount = 0;
     state.syncing = false;
     await rebuild();
     if (errors.length) window.dispatchEvent(new CustomEvent('rpk-error', { detail: errors.join('\n') }));
