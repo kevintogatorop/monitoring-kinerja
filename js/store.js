@@ -1,0 +1,213 @@
+// Status aplikasi + mesin sinkron offline.
+// Alur: setiap perubahan → antrean (IndexedDB) → diterapkan langsung ke tampilan → dikirim ke server saat online.
+import { kv, outbox, files, clearAll } from './idb.js';
+import { applyOp, uid, nowIso } from './core.js';
+import { RemoteBackend, DemoBackend, ApiError } from './backend.js';
+
+const listeners = new Set();
+let syncTimer = null;
+let server = null; // salinan terakhir dari server
+let lastFull = 0;   // kapan terakhir mengunduh data penuh
+let needFull = false;
+const FULL_EVERY = 6 * 3600e3; // unduh penuh sesekali sebagai pengaman
+
+export const state = {
+  backend: null,
+  token: null,
+  me: null,
+  data: null,       // data server + perubahan yang belum terkirim
+  pending: 0,
+  syncing: false,
+  online: navigator.onLine,
+  lastSync: null,
+  needLogin: false,
+};
+
+export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit() { listeners.forEach(fn => fn(state)); }
+
+export async function init() {
+  const url = (window.RPK_CONFIG && window.RPK_CONFIG.API_URL || '').trim();
+  state.backend = url ? new RemoteBackend(url) : new DemoBackend();
+  const session = await kv.get('session');
+  server = await kv.get('snapshot');
+  state.lastSync = await kv.get('lastSync');
+  lastFull = (await kv.get('lastFull')) || 0;
+  if (session && server) {
+    state.token = session.token;
+    state.me = session.me;
+  }
+  await rebuild();
+  window.addEventListener('online', () => { state.online = true; emit(); sync(); });
+  window.addEventListener('offline', () => { state.online = false; emit(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  setInterval(() => { if (!document.hidden) sync(); }, 60000);
+  if (state.token) sync();
+}
+
+async function rebuild() {
+  if (!server) { state.data = null; state.pending = 0; emit(); return; }
+  const data = structuredClone(server);
+  const ops = await outbox.all();
+  for (const op of ops) applyOp(data, op, state.me);
+  state.data = data;
+  state.pending = ops.length;
+  emit();
+}
+
+// Gabungkan jawaban server. Jawaban "delta" hanya berisi baris yang berubah.
+async function saveServer(res) {
+  const d = res.data;
+  if (d.delta && server) {
+    const prevBoards = server.boards.map(b => b.id).sort().join();
+    const merge = (list, rows, drop) => {
+      const m = new Map(list.map(x => [x.id, x]));
+      rows.forEach(r => { if (drop(r)) m.delete(r.id); else m.set(r.id, r); });
+      return [...m.values()];
+    };
+    const boardIds = new Set(d.boards.map(b => b.id));
+    server.users = d.users;
+    server.boards = d.boards;
+    server.members = d.members;
+    server.cards = merge(server.cards, d.cards, r => r._hapus === 'ya' || r.arsip === 'ya').filter(c => boardIds.has(c.board_id));
+    const cardIds = new Set(server.cards.map(c => c.id));
+    server.notes = merge(server.notes, d.notes, () => false).filter(n => cardIds.has(n.kartu_id));
+    server.bukti = merge(server.bukti, d.bukti, r => r.arsip === 'ya').filter(b => cardIds.has(b.kartu_id));
+    server.serverTime = d.serverTime;
+    // akses ke papan berubah (mis. baru ditambahkan ke papan): perlu unduh penuh
+    if (d.boards.map(b => b.id).sort().join() !== prevBoards) needFull = true;
+  } else {
+    server = d;
+    lastFull = Date.now();
+    needFull = false;
+    await kv.set('lastFull', lastFull);
+  }
+  if (res.me) state.me = res.me;
+  await kv.set('snapshot', server);
+  await kv.set('session', { token: state.token, me: state.me });
+}
+
+export async function login(email, pin) {
+  const res = await state.backend.call('login', { email, pin });
+  const prev = await kv.get('session');
+  if (prev && prev.me && prev.me.id !== res.me.id) await outbox.clear(); // antrean milik pengguna lain
+  state.token = res.token;
+  state.me = res.me;
+  state.needLogin = false;
+  await saveServer(res);
+  state.lastSync = nowIso();
+  await kv.set('lastSync', state.lastSync);
+  await rebuild();
+  sync();
+}
+
+export async function logout() {
+  try { if (state.token) await state.backend.call('logout', {}, state.token); } catch { /* offline: tetap keluar */ }
+  // Hapus data sesi & salinan foto dari perangkat (data demo tetap disimpan).
+  await Promise.all([kv.del('session'), kv.del('snapshot'), kv.del('lastSync'), kv.del('lastFull'), outbox.clear(),
+    files.delPrefix('cache:'), files.delPrefix('pending:')]);
+  server = null;
+  Object.assign(state, { token: null, me: null, data: null, pending: 0, needLogin: false });
+  emit();
+}
+
+/** Catat perubahan kartu/catatan/bukti. Bekerja juga saat offline. */
+export async function dispatch(type, data) {
+  const op = { opId: uid('op'), type, data, t: nowIso() };
+  if (type === 'bukti.add' && data.thumb) {
+    await files.set(`pending:${data.id}`, { mime: 'image/jpeg', data: data.thumb });
+  }
+  await outbox.add(op);
+  applyOp(state.data, op, state.me);
+  state.pending++;
+  emit();
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, 1200);
+}
+
+let syncing = null;
+export function sync() {
+  if (!state.token || state.needLogin) return Promise.resolve();
+  if (syncing) return syncing;
+  syncing = doSync().finally(() => { syncing = null; });
+  return syncing;
+}
+
+async function doSync() {
+  state.syncing = true;
+  emit();
+  const errors = [];
+  try {
+    const ops = await outbox.all();
+    const light = ops.filter(o => o.type !== 'bukti.add');
+    const heavy = ops.filter(o => o.type === 'bukti.add');
+    const batches = [];
+    for (let i = 0; i < light.length; i += 25) batches.push(light.slice(i, i + 25));
+    heavy.forEach(o => batches.push([o])); // foto dikirim satu per satu
+    let res = null;
+    const since = () => (!needFull && server && server.serverTime && Date.now() - lastFull < FULL_EVERY) ? server.serverTime : undefined;
+    for (const batch of batches) {
+      res = await state.backend.call('sync', { since: since(), ops: batch.map(({ opId, type, data }) => ({ opId, type, data })) }, state.token);
+      for (const r of res.results) {
+        const op = batch.find(o => o.opId === r.opId);
+        if (!op) continue;
+        if (r.ok || r.code === 'denied' || r.code === 'invalid') {
+          await outbox.del(op.seq);
+          if (!r.ok) errors.push(r.error);
+        }
+      }
+      await saveServer(res);
+    }
+    if (!res) {
+      res = await state.backend.call('data', { since: since() }, state.token);
+      await saveServer(res);
+    }
+    if (needFull) { // akses papan berubah sejak unduhan terakhir
+      res = await state.backend.call('data', {}, state.token);
+      await saveServer(res);
+    }
+    state.online = true;
+    state.lastSync = nowIso();
+    await kv.set('lastSync', state.lastSync);
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'offline') state.online = false;
+    else if (e instanceof ApiError && e.code === 'auth') state.needLogin = true;
+    else errors.push(e.message);
+  } finally {
+    state.syncing = false;
+    await rebuild();
+    if (errors.length) window.dispatchEvent(new CustomEvent('rpk-error', { detail: errors.join('\n') }));
+  }
+}
+
+/** Aksi admin dan ganti PIN: harus online. */
+export async function adminCall(action, payload) {
+  if (!navigator.onLine) throw new ApiError('Fitur ini perlu koneksi internet', 'offline');
+  const res = await state.backend.call(action, payload, state.token);
+  if (res.data) { await saveServer(res); await rebuild(); }
+  return res;
+}
+
+/** Ambil gambar bukti (cache di perangkat agar bisa dilihat offline). */
+export async function getFile(buktiId, size = 'thumb') {
+  const key = `cache:${size}:${buktiId}`;
+  const cached = await files.get(key);
+  if (cached) return cached;
+  const pend = await files.get(`pending:${buktiId}`);
+  if (pend) return pend;
+  if (!state.online) return null;
+  try {
+    const res = await state.backend.call('file', { id: buktiId, size }, state.token);
+    const f = { mime: res.mime, data: res.data };
+    await files.set(key, f);
+    return f;
+  } catch { return null; }
+}
+
+export async function resetDemo() {
+  if (state.backend && state.backend.demo) {
+    await state.backend.reset();
+    await clearAll();
+    location.reload();
+  }
+}
