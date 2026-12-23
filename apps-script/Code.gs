@@ -39,7 +39,7 @@ var ROLES = ['admin', 'anggota', 'pengamat'];
 /* ============================ Entry points ============================ */
 
 function doGet() {
-  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'rpk2', waktu: now_() });
+  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'rpk3', waktu: now_() });
 }
 
 function doPost(e) {
@@ -169,7 +169,7 @@ function login_(email, pin) {
   var token = Utilities.getUuid() + Utilities.getUuid();
   var exp = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
   withLock_(function () {
-    sheet_('Sesi').appendRow([hash_(token), u.id, now_(), exp]);
+    sheet_('Sesi').appendRow([hash_(token), u.id, now_(), exp].map(cell_));
   });
   return { token: token, me: publicUser_(u, true), data: dataFor_(u) };
 }
@@ -248,7 +248,7 @@ function dataFor_(me, since) {
     boards: boards,
     members: table_('Anggota').rows.filter(function (m) { return ids[m.board_id]; }),
     serverTime: REQ_TIME_ || now_(),
-    fitur: 'rpk2', // server mengenal kolom bidang/no_rpk/anggaran/kode_rpk & impor ulang aman
+    fitur: 'rpk3', // rpk2: kolom RPK & impor ulang aman; rpk3: periode/waktu tersimpan sebagai teks
     delta: false
   };
   var allCards = table_('Kartu').rows;
@@ -546,7 +546,9 @@ function table_(name) {
     var o = {};
     h.forEach(function (k, i) {
       var v = r[i];
-      if (v instanceof Date) v = Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+      // Sheets bisa mengubah teks mirip tanggal menjadi Date (baris lama sebelum perbaikan): kembalikan ke format aslinya.
+      if (v instanceof Date) v = k === 'periode' ? Utilities.formatDate(v, ssTz_(), 'yyyy-MM')
+        : TS_COLS_[k] ? v.toISOString() : Utilities.formatDate(v, ssTz_(), 'yyyy-MM-dd');
       o[k] = v === null || v === undefined ? '' : String(v);
     });
     return o;
@@ -555,6 +557,11 @@ function table_(name) {
   rows.forEach(function (r, i) { if (r.id) index[r.id] = i; });
   MEMO_[name] = { sh: sh, h: h, rows: rows, index: index };
   return MEMO_[name];
+}
+// Zona waktu Sheet: tanggal hasil konversi otomatis Sheets berada di zona ini (jam 00:00).
+function ssTz_() {
+  if (!MEMO_._tz) { try { MEMO_._tz = ss_().getSpreadsheetTimeZone() || TZ; } catch (e) { MEMO_._tz = TZ; } }
+  return MEMO_._tz;
 }
 function invalidate_(name) { delete MEMO_[name]; }
 function byId_(name, id) {
@@ -575,10 +582,15 @@ function upsert_(name, obj) {
     if (obj.id) t.index[obj.id] = t.rows.length - 1;
   }
 }
-// Cegah teks yang diawali "=" dibaca sebagai rumus.
+// Kolom waktu lengkap (ISO) — dipakai untuk sinkron delta, jadi jamnya tidak boleh hilang.
+var TS_COLS_ = { dibuat: 1, diubah: 1, waktu: 1, kedaluwarsa: 1 };
+// Simpan selalu sebagai TEKS: cegah rumus ("=..."), dan cegah Sheets mengubah "2026-12" / tanggal / waktu
+// menjadi nilai tanggal atau angka berawalan nol menjadi angka. Apostrof tidak ikut tersimpan sebagai isi.
 function cell_(v) {
   v = v === undefined || v === null ? '' : String(v);
-  return /^[=+@]/.test(v) ? "'" + v : v;
+  if (/^[=+@]/.test(v)) return "'" + v;
+  if (/^\d{4}-\d{1,2}(-\d{1,2})?([T ]\d{1,2}:\d{2}.*)?$/.test(v) || /^0\d+$/.test(v)) return "'" + v;
+  return v;
 }
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
