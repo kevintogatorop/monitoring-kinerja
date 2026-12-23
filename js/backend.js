@@ -44,6 +44,9 @@ async function sha(s) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// sama dengan Code.gs: impor ulang tidak menyentuh isian staf
+const IMPOR_KEEP = ['board_id', 'periode', 'status', 'progres', 'urutan', 'arsip', 'anggota', 'tgl_mulai', 'tgl_target', 'alasan', 'rencana', 'tgl_target_baru'];
+
 export class DemoBackend {
   constructor() { this.demo = true; }
 
@@ -74,6 +77,7 @@ export class DemoBackend {
       boards,
       members: db.members.filter(m => ids.has(m.board_id)),
       serverTime: this.reqTime || nowIso(),
+      fitur: 'rpk2',
       delta: false,
     };
     if (!since) {
@@ -198,6 +202,7 @@ export class DemoBackend {
     const E = (m, c = 'invalid') => { throw new ApiError(m, c); };
     if (op.type === 'card.save') {
       let c = db.cards.find(x => x.id === d.id);
+      const existed = !!c;
       if (c) {
         if (!canEdit(me, c.board_id, db.members)) E('Tidak punya izin mengubah kartu ini', 'denied');
         if (d.board_id && d.board_id !== c.board_id && !canEdit(me, d.board_id, db.members)) E('Tidak punya izin di papan tujuan', 'denied');
@@ -206,7 +211,8 @@ export class DemoBackend {
         c = { id: d.id, status: 'belum', progres: '0', dibuat_oleh: me.id, dibuat: nowIso(), arsip: '' };
         db.cards.push(c);
       }
-      for (const [k, v] of Object.entries(d)) if (!k.startsWith('_') && k !== 'id') c[k] = String(v ?? '');
+      const keep = existed && d._impor ? IMPOR_KEEP : [];
+      for (const [k, v] of Object.entries(d)) if (!k.startsWith('_') && k !== 'id' && !keep.includes(k)) c[k] = String(v ?? '');
       c.diubah = nowIso(); c.diubah_oleh = me.id;
       if (d._log && !db.notes.some(n => n.id === d._log.id)) {
         db.notes.push({ id: d._log.id, kartu_id: c.id, user_id: me.id, tipe: 'aktivitas', isi: d._log.isi, waktu: nowIso() });

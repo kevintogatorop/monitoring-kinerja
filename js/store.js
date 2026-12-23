@@ -74,6 +74,7 @@ async function saveServer(res) {
     server.notes = merge(server.notes, d.notes, () => false).filter(n => cardIds.has(n.kartu_id));
     server.bukti = merge(server.bukti, d.bukti, r => r.arsip === 'ya').filter(b => cardIds.has(b.kartu_id));
     server.serverTime = d.serverTime;
+    server.fitur = d.fitur || '';
     // akses ke papan berubah (mis. baru ditambahkan ke papan): perlu unduh penuh
     if (d.boards.map(b => b.id).sort().join() !== prevBoards) needFull = true;
   } else {
@@ -120,6 +121,18 @@ export async function dispatch(type, data) {
   await outbox.add(op);
   applyOp(state.data, op, state.me);
   state.pending++;
+  emit();
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, 1200);
+}
+
+/** Banyak perubahan kartu sekaligus (impor RPK): satu transaksi, satu kali gambar ulang. */
+export async function dispatchMany(list) {
+  if (!list.length) return;
+  const ops = list.map(([type, data]) => ({ opId: uid('op'), type, data, t: nowIso() }));
+  await outbox.addMany(ops);
+  ops.forEach(op => applyOp(state.data, op, state.me));
+  state.pending += ops.length;
   emit();
   clearTimeout(syncTimer);
   syncTimer = setTimeout(sync, 1200);

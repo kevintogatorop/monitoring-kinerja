@@ -14,14 +14,14 @@ export const RPK_FIELDS = [
   ['tujuan', 'Tujuan Kegiatan'],
   ['sasaran', 'Sasaran'],
   ['target', 'Target'],
-  ['pj', 'Penanggung Jawab (PJ)'],
-  ['waktu', 'Waktu (sesuai RPK)'],
+  ['pj', 'Penanggung Jawab (sesuai RPK)'],
+  ['waktu', 'Waktu Pelaksanaan'],
   ['kebutuhan_sd', 'Kebutuhan Sumber Daya'],
   ['rincian_anggaran', 'Rincian Anggaran'],
   ['sumber_anggaran', 'Sumber Anggaran'],
   ['lintas_sektor', 'Lintas Sektor'],
-  ['indikator_output', 'Indikator Output'],
-  ['indikator_outcome', 'Indikator Outcome'],
+  ['indikator_output', 'Indikator Kerja'],
+  ['indikator_outcome', 'Indikator Kerja (kolom 2)'],
 ];
 
 export const BOARD_COLORS = ['#00753B', '#db2777', '#0e7490', '#ea580c', '#7c3aed', '#2563eb', '#ca8a04', '#475569'];

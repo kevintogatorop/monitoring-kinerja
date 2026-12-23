@@ -1,5 +1,7 @@
 // Antarmuka Monitoring Kinerja Digital Puskesmas — dirancang untuk HP (gaya WhatsApp), tetap bisa dipakai di laptop.
-import { state, subscribe, init, login, logout, dispatch, sync, adminCall, getFile, resetDemo } from './store.js';
+import { state, subscribe, init, login, logout, dispatch, dispatchMany, sync, adminCall, getFile, resetDemo } from './store.js';
+import { readXlsx, fillMerges } from './xlsx.js';
+import { parseRpkRows, pickSheet, suggestKlaster, findHeader, formatRp } from './rpk-import.js';
 import {
   STATUSES, STATUS, ROLE_LABEL, RPK_FIELDS, BOARD_COLORS, uid, todayStr, thisPeriod, boardRole, canEdit,
   canManageBoard, cardFlags, fmtPeriod, fmtDate, fmtTime, BULAN_NAMA, initials, avatarColor, esc,
@@ -493,10 +495,12 @@ function infoBody(c) {
       <label>Tenggat<input type="date" data-field="tgl_target" value="${esc(c.tgl_target)}" ${ro}></label></div>
     </section>
     <section class="card"><h3>Penanggung jawab</h3><div id="info-members" class="member-chips"></div></section>
-    <section class="card"><h3>Jenis upaya</h3><input data-field="jenis_upaya" list="jenis-list" value="${esc(c.jenis_upaya)}" ${ro} placeholder="mis. Gizi" aria-label="Jenis upaya">
-      <datalist id="jenis-list">${jenisList.map(j => `<option value="${esc(j)}">`).join('')}</datalist></section>
-    <section class="card"><details><summary><h3>Detail RPK</h3><span class="muted small">tujuan, sasaran, anggaran, indikator</span></summary>
-      ${RPK_FIELDS.map(([k, l]) => `<label>${l}<textarea data-field="${k}" rows="2" ${ro}>${esc(c[k])}</textarea></label>`).join('')}</details></section>
+    <section class="card"><h3>Jenis upaya kesehatan</h3><input data-field="jenis_upaya" list="jenis-list" value="${esc(c.jenis_upaya)}" ${ro} placeholder="mis. Pelayanan kesehatan gizi masyarakat" aria-label="Jenis upaya">
+      <datalist id="jenis-list">${jenisList.map(j => `<option value="${esc(j)}">`).join('')}</datalist>
+      ${c.bidang || c.no_rpk ? `<p class="muted small rpk-pos">${c.bidang ? `Bidang <b>${esc(c.bidang)}</b>` : ''}${c.bidang && c.no_rpk ? ' · ' : ''}${c.no_rpk ? `No. ${esc(c.no_rpk)} di RPK` : ''}</p>` : ''}</section>
+    <section class="card"><details><summary><h3>Detail RPK</h3><span class="muted small">${c.anggaran !== '' && c.anggaran !== undefined ? `anggaran ${esc(formatRp(c.anggaran))} setahun · ` : ''}tujuan, sasaran, indikator</span></summary>
+      ${RPK_FIELDS.map(([k, l]) => `<label>${l}<textarea data-field="${k}" rows="${k === 'rincian_anggaran' ? Math.min(6, Math.max(2, String(c[k] || '').split('\n').length + 1)) : 2}" ${ro}>${esc(c[k])}</textarea></label>`).join('')}
+      ${c.anggaran !== '' && c.anggaran !== undefined ? `<p class="small">Jumlah rincian anggaran: <b>${esc(formatRp(c.anggaran))}</b> (setahun, sesuai RPK — bukan per bulan)</p>` : ''}</details></section>
     <section class="card"><h3>Foto & bukti <span id="media-n" class="muted"></span></h3><div id="info-media" class="media-grid"></div></section>
     ${ed ? `<section class="card actions">
       <button class="row-btn" data-act="card-copy">${icon('copy')}<span>Salin ke bulan lain<small>untuk kegiatan rutin</small></span></button>
@@ -983,6 +987,25 @@ VIEWS.kalender = {
 
 /* ============================ Rekap ============================ */
 
+// Urutan seperti dokumen RPK: bidang (urutan muncul) → No jenis upaya → urutan kartu.
+function rpkOrder(cards) {
+  const bOrder = {};
+  return [...cards].sort((a, z) => {
+    const nb = x => (x.bidang ? (bOrder[x.bidang] ??= Object.keys(bOrder).length) : 999);
+    return (Number(a.no_rpk) || 999) - (Number(z.no_rpk) || 999) || nb(a) - nb(z) || (a.periode || '').localeCompare(z.periode || '') || Number(a.urutan || 0) - Number(z.urutan || 0);
+  });
+}
+function upayaStats(cards) {
+  const groups = [];
+  rpkOrder(cards.filter(c => c.jenis_upaya)).forEach(c => {
+    const k = `${c.bidang}|${c.jenis_upaya}`;
+    let g = groups.find(x => x.k === k);
+    if (!g) groups.push(g = { k, bidang: c.bidang, no: c.no_rpk, jenis: c.jenis_upaya, total: 0, selesai: 0, berjalan: 0, tidak: 0, belum: 0 });
+    g.total++; g[c.status]++;
+  });
+  return groups;
+}
+
 function rekapData() {
   const boards = sortedBoards();
   const cards = filterCards(D().cards, { search: '' });
@@ -1004,7 +1027,7 @@ function rekapData() {
 VIEWS.rekap = {
   bar: () => `${barTitle('Rekap', esc(fmtPeriod(ui.periode)))}<div class="ab-actions">${periodChip()}${syncBtn()}${menuBtn()}</div>`,
   body: () => {
-    const { rows, tot, tidak, telat, noBukti, people } = rekapData();
+    const { rows, tot, tidak, telat, noBukti, people, cards } = rekapData();
     const p = pct(tot.selesai, tot.total);
     const none = t => `<div class="empty small-empty"><p>${t}</p></div>`;
     const sec = (title, n) => `<h2 class="sec">${title}${n !== undefined ? ` <span class="sec-n">${n}</span>` : ''}</h2>`;
@@ -1019,6 +1042,10 @@ VIEWS.rekap = {
       ${sec('Per klaster')}<div class="list">${rows.map(({ b, s }) => `<a class="li" href="#/papan/${b.id}">${boardAv(b)}<span class="li-body">
         <span class="li-row"><b class="li-title">${esc(b.nama)}</b><span class="li-time strong">${pct(s.selesai, s.total)}%</span></span>
         <span class="li-row"><span class="li-sub">${s.total} keg · ${s.selesai} selesai · ${s.berjalan} berjalan · ${s.tidak} tidak${s.telat ? ` · <span class="late">${s.telat} telat</span>` : ''}</span></span>${stackBar(s)}</span></a>`).join('')}</div>
+      ${(() => { const ug = upayaStats(cards); if (!ug.length) return ''; let lastB = null; return `${sec('Per jenis upaya (urutan RPK)', ug.length)}<div class="list upaya-list">${ug.map(g => {
+        const head = g.bidang !== lastB && g.bidang ? `<div class="upaya-bidang">${esc(g.bidang)}</div>` : ''; lastB = g.bidang;
+        return `${head}<div class="li static"><span class="li-body"><span class="li-row"><b class="li-title">${g.no ? esc(g.no) + '. ' : ''}${esc(g.jenis)}</b><span class="li-time strong">${pct(g.selesai, g.total)}%</span></span>
+          <span class="li-row"><span class="li-sub">${g.total} keg · ${g.selesai} selesai · ${g.berjalan} berjalan · ${g.tidak} tidak</span></span>${stackBar(g)}</span></div>`; }).join('')}</div>`; })()}
       ${sec('Tidak terlaksana & rencana penyelesaian', tidak.length)}${tidak.length ? tidak.map(c => `<a class="rk-card ${!c.rencana || !c.tgl_target_baru ? 'incomplete' : ''}" href="#/k/${c.id}">
         <b>${esc(c.judul)}</b><span class="muted small">${esc(klasterShort(boardById(c.board_id)))} · ${esc(anggotaIds(c).map(id => (userById(id) || {}).nama).filter(Boolean).join(', ') || c.pj)}</span>
         <span><b>Alasan:</b> ${esc(c.alasan) || '<i>belum diisi</i>'}</span><span><b>Rencana:</b> ${esc(c.rencana) || '<i>belum diisi</i>'}</span>
@@ -1040,15 +1067,15 @@ VIEWS.rekap = {
 
 function downloadCsv() {
   const { cards } = rekapData();
-  const head = ['Klaster', 'Periode', 'Kegiatan', 'Jenis Upaya', 'PJ (RPK)', 'Penanggung Jawab', 'Status', 'Progres (%)', 'Tenggat',
-    'Alasan Tidak Terlaksana', 'Rencana Penyelesaian', 'Tanggal Target Baru', 'Jumlah Bukti', 'Catatan Terakhir'];
+  const head = ['Klaster', 'Periode', 'Bidang', 'No', 'Jenis Upaya Kesehatan', 'Kegiatan', 'Sasaran', 'Target', 'PJ (RPK)', 'Penanggung Jawab', 'Status', 'Progres (%)', 'Tenggat',
+    'Alasan Tidak Terlaksana', 'Rencana Penyelesaian', 'Tanggal Target Baru', 'Jumlah Bukti', 'Catatan Terakhir', 'Sumber Anggaran', 'Anggaran Setahun (RPK)'];
   const q = v => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
   const lines = [head.map(q).join(';')];
-  cards.forEach(c => {
+  rpkOrder(cards).forEach(c => {
     const last = notesOf(c.id).filter(n => n.tipe === 'komentar').sort((a, z) => (z.waktu || '').localeCompare(a.waktu || ''))[0];
-    lines.push([(boardById(c.board_id) || {}).nama, c.periode, c.judul, c.jenis_upaya, c.pj,
+    lines.push([(boardById(c.board_id) || {}).nama, c.periode, c.bidang, c.no_rpk, c.jenis_upaya, c.judul, c.sasaran, c.target, c.pj,
       anggotaIds(c).map(id => (userById(id) || {}).nama).filter(Boolean).join(', '), STATUS[c.status].label, c.progres,
-      c.tgl_target, c.alasan, c.rencana, c.tgl_target_baru, buktiOf(c.id).length, last ? last.isi : ''].map(q).join(';'));
+      c.tgl_target, c.alasan, c.rencana, c.tgl_target_baru, buktiOf(c.id).length, last ? last.isi : '', c.sumber_anggaran, c.anggaran].map(q).join(';'));
   });
   const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
@@ -1119,7 +1146,7 @@ function boardDialog(b) {
     ${nonMembers.length ? `<div class="add-mem"><select id="new-mem" aria-label="Pilih pengguna"><option value="">+ Tambah anggota…</option>${nonMembers.map(u => `<option value="${u.id}">${esc(u.nama)}${u.peran === 'pengamat' ? ' (pengamat)' : ''}</option>`).join('')}</select>
       <div class="row"><select id="new-mem-role" aria-label="Peran"><option value="anggota">Anggota</option><option value="admin">Admin klaster</option><option value="pengamat">Pengamat</option></select><button type="button" class="btn sm" data-add-mem>Tambah</button></div></div>` : ''}
     <h4>Impor kegiatan dari RPK (Excel)</h4>
-    <button type="button" class="btn block" data-import>${icon('upload')}<span>Tempel tabel RPK dari Excel…</span></button>
+    <button type="button" class="btn block" data-import>${icon('upload')}<span>Impor RPK dari file Excel…</span></button>
     <button type="button" class="btn block danger-ghost" data-archive>${icon('archive')}<span>Arsipkan klaster</span></button>`}
     <div class="dlg-actions"><button type="button" class="btn" data-close>Tutup</button><button class="btn primary" type="submit">Simpan</button></div>`,
   async form => {
@@ -1159,57 +1186,172 @@ function parseTSV(text) {
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
-const IMPORT_COLS = ['no', 'klaster', 'jenis_upaya', 'judul', 'tujuan', 'sasaran', 'target', 'pj', 'waktu', 'kebutuhan_sd',
-  'rincian_anggaran', 'sumber_anggaran', 'lintas_sektor', 'indikator_output', 'indikator_outcome'];
-function parseRpk(text) {
-  const out = [];
-  let jenis = '';
-  for (const r of parseTSV(text || '')) {
-    const o = {};
-    IMPORT_COLS.forEach((k, i) => { o[k] = (r[i] || '').trim().replace(/\s*\n\s*/g, ' '); });
-    if (!o.judul || /^kegiatan$/i.test(o.judul) || /^\d+$/.test(o.judul)) { if (o.jenis_upaya) jenis = o.jenis_upaya; continue; }
-    if (o.jenis_upaya) jenis = o.jenis_upaya; else o.jenis_upaya = jenis;
-    out.push(o);
-  }
-  return out;
-}
 
-function importDialog(b) {
-  const year = (ui.periode || thisPeriod()).slice(0, 4);
+// Field RPK yang disalin dari file ke kartu (impor ulang memperbarui field ini saja).
+const RPK_COPY = ['jenis_upaya', 'judul', 'tujuan', 'sasaran', 'target', 'pj', 'waktu', 'kebutuhan_sd', 'rincian_anggaran',
+  'sumber_anggaran', 'lintas_sektor', 'indikator_output', 'indikator_outcome', 'bidang', 'no_rpk', 'anggaran', 'kode_rpk'];
+const boardForKlaster = (n, boards) => boards.find(b => new RegExp(`klaster\\s*${n}\\b`, 'i').test(b.nama));
+const rpkCardId = (kode, y, m) => `k_rpk_${y}${String(m).padStart(2, '0')}_${kode}`;
+
+/** Impor RPK dari file Excel (.xlsx) atau tempelan; kegiatan dibagi ke klaster per jenis upaya. */
+function importDialog(defBoard) {
+  const boards = sortedBoards().filter(x => canEdit(state.me, x.id, D().members));
+  if (!boards.length) { toast('Anda belum menjadi admin/anggota klaster mana pun', 'error'); return; }
+  if (D().fitur !== 'rpk2') {
+    toast(state.online === false ? 'Impor RPK perlu internet sekali untuk memeriksa versi server. Coba lagi saat online.'
+      : 'Server (Apps Script) belum diperbarui. Admin: tempel Code.gs terbaru di Apps Script lalu Terapkan → Versi baru, kemudian coba lagi.', 'error');
+    sync();
+    return;
+  }
+  const st = { wb: null, sheet: null, fileName: '', res: null, map: {}, months: null, year: null };
   const dlg = openDialog(`
-    <h3>${icon('upload')} Impor RPK ke "${esc(b.nama)}"</h3>
-    <p class="muted small">Di Excel, blok baris kegiatan RPK (15 kolom: No, Klaster, Jenis Upaya, Kegiatan, Tujuan, Sasaran, Target, PJ, Waktu,
-      Kebutuhan SD, Rincian Anggaran, Sumber Anggaran, Lintas Sektor, Indikator Output, Indikator Outcome), salin, lalu tempel di bawah.</p>
-    <textarea name="tsv" rows="6" placeholder="Tempel di sini…" class="mono"></textarea>
-    <label>Buat kegiatan untuk bulan (tahun <input type="number" name="tahun" value="${year}" class="inline-num">)</label>
-    <div class="month-grid">${BULAN_NAMA.map((m, i) => `<label class="mcheck"><input type="checkbox" name="bulan" value="${i + 1}" ${`${year}-${String(i + 1).padStart(2, '0')}` === (ui.periode || thisPeriod()) ? 'checked' : ''}>${m.slice(0, 3)}</label>`).join('')}</div>
-    <p class="preview small" id="imp-prev">Belum ada data.</p>
-    <div class="dlg-actions"><button type="button" class="btn" data-close>Batal</button><button class="btn primary" type="submit">Impor</button></div>`,
-  form => {
-    const fd = new FormData(form);
-    const rows = parseRpk(fd.get('tsv'));
-    const months = fd.getAll('bulan');
-    if (!rows.length || !months.length) { toast('Tempel data dan pilih bulan', 'error'); return false; }
-    if (rows.length * months.length > 1000) { toast('Maksimal 1000 kegiatan per impor', 'error'); return false; }
-    let u = maxUrutan(b.id, 'belum');
-    months.forEach(m => rows.forEach(r => {
-      const { no, klaster, ...fields } = r;
-      u += 1000;
-      dispatch('card.save', { ...fields, id: uid('k'), board_id: b.id, periode: `${fd.get('tahun')}-${String(m).padStart(2, '0')}`, status: 'belum', progres: 0, urutan: u });
-    }));
-    toast(`${rows.length * months.length} kegiatan dibuat`, 'info');
-    go(`#/papan/${b.id}`);
+    <h3>${icon('upload')} Impor RPK dari Excel</h3>
+    <p class="muted small">Pilih file Excel RPK (.xlsx). Kolom dikenali dari judul kolom (No, Klaster, Jenis Upaya, Kegiatan, Tujuan, Sasaran,
+      Target, Penanggung Jawab, Waktu Pelaksanaan, Kebutuhan Sumber Daya, Rincian Anggaran, Sumber Anggaran, Lintas Sektor, Indikator Kerja).
+      Sel gabungan dan baris rincian anggaran tambahan ikut terbaca.</p>
+    <label class="btn block file-pick">${icon('upload')}<span id="imp-fname">Pilih file Excel…</span><input type="file" id="imp-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+    <details class="imp-paste"><summary class="muted small">atau tempel tabel dari Excel</summary>
+      <textarea id="imp-tsv" rows="4" placeholder="Blok tabel RPK di Excel (boleh beserta judul kolom), salin, lalu tempel di sini…" class="mono"></textarea></details>
+    <div id="imp-body"></div>
+    <div class="dlg-actions"><button type="button" class="btn" data-close>Batal</button><button class="btn primary" type="submit" id="imp-go" disabled>Impor</button></div>`,
+  async () => {
+    const plan = buildPlan();
+    if (!plan) return false;
+    if (plan.unmapped.length) throw new Error(`Pilih klaster untuk: ${plan.unmapped.join('; ')}`);
+    if (!plan.ops.length) { toast('Tidak ada perubahan — semua kegiatan sudah sama dengan file', 'info'); return true; }
+    if (plan.ops.length > 1500) throw new Error(`Terlalu banyak (${plan.ops.length}). Maksimal 1.500 per impor — kurangi bulan.`);
+    await dispatchMany(plan.ops);
+    toast(`${plan.created} kegiatan dibuat${plan.updated ? `, ${plan.updated} diperbarui` : ''}. Dikirim ke server bertahap.`, 'info');
+    go(plan.firstBoard ? `#/papan/${plan.firstBoard}` : '#/');
   });
-  const upd = () => {
-    const fd = new FormData(dlg);
-    const rows = parseRpk(fd.get('tsv'));
-    const m = fd.getAll('bulan').length;
-    dlg.querySelector('#imp-prev').innerHTML = rows.length
-      ? `<b>${rows.length}</b> kegiatan × <b>${m}</b> bulan = <b>${rows.length * m}</b> kegiatan.<br><span class="muted">${rows.slice(0, 4).map(r => esc(r.judul)).join(' · ')}${rows.length > 4 ? ' …' : ''}</span>`
-      : 'Belum ada data yang terbaca.';
-  };
-  dlg.addEventListener('input', upd);
-  dlg.addEventListener('change', upd);
+
+  const body = dlg.querySelector('#imp-body');
+  const groupKey = it => `${it.bidang}|${it.jenis_upaya}`;
+
+  function analyse() {
+    const res = st.res;
+    st.year = st.year || res.year || Number((ui.periode || thisPeriod()).slice(0, 4));
+    if (!st.months) {
+      const u = new Set(); res.items.forEach(it => it.months.forEach(m => u.add(m)));
+      st.months = u.size ? [...u] : [Number((ui.periode || thisPeriod()).slice(5, 7))];
+    }
+    res.items.forEach(it => {
+      const k = groupKey(it);
+      if (st.map[k] !== undefined) return;
+      const n = it.klaster_no || suggestKlaster(it.jenis_upaya, it.bidang);
+      const b = (n && boardForKlaster(n, boards)) || (defBoard && boards.find(x => x.id === defBoard.id)) || null;
+      st.map[k] = b ? b.id : '';
+      st.src = st.src || {}; st.src[k] = it.klaster_no ? 'file' : n ? 'usulan' : '';
+    });
+  }
+
+  function buildPlan() {
+    const res = st.res;
+    if (!res || !res.items.length) return null;
+    const ops = [], unmapped = new Set();
+    let created = 0, updated = 0, same = 0, firstBoard = '';
+    const urut = {};
+    for (const it of res.items) {
+      const bid = st.map[groupKey(it)];
+      if (!bid) { unmapped.add(it.jenis_upaya || '(tanpa jenis upaya)'); continue; }
+      const months = st.months.filter(m => !it.months.length || it.months.includes(m)).sort((a, z) => a - z);
+      const f = {};
+      RPK_COPY.forEach(k => { f[k] = String(it[k === 'no_rpk' ? 'no' : k] ?? ''); });
+      for (const m of months) {
+        const id = rpkCardId(it.kode_rpk, st.year, m);
+        const cur = cardById(id);
+        if (cur) {
+          const diff = Object.fromEntries(Object.entries(f).filter(([k, v]) => String(cur[k] ?? '') !== v));
+          if (!Object.keys(diff).length) { same++; continue; }
+          ops.push(['card.save', { id, ...diff, _impor: 1 }]); updated++;
+        } else {
+          urut[bid] = (urut[bid] ?? maxUrutan(bid, 'belum')) + 1000;
+          ops.push(['card.save', { id, ...f, board_id: bid, periode: `${st.year}-${String(m).padStart(2, '0')}`, status: 'belum', progres: 0, urutan: urut[bid], _impor: 1 }]);
+          created++; firstBoard = firstBoard || bid;
+        }
+      }
+    }
+    return { ops, created, updated, same, unmapped: [...unmapped], firstBoard };
+  }
+
+  function draw() {
+    const res = st.res;
+    const goBtn = dlg.querySelector('#imp-go');
+    if (!res) { body.innerHTML = ''; goBtn.disabled = true; return; }
+    if (!res.items.length) {
+      body.innerHTML = `<p class="err">Tidak ada kegiatan yang terbaca${st.sheet ? ` di lembar "${esc(st.sheet.name)}"` : ''}. Pastikan ada kolom berjudul "KEGIATAN".</p>${sheetSel()}`;
+      goBtn.disabled = true; return;
+    }
+    analyse();
+    const plan = buildPlan();
+    const groups = [];
+    res.items.forEach(it => { const k = groupKey(it); let g = groups.find(x => x.k === k); if (!g) groups.push(g = { k, it, n: 0, total: 0 }); g.n++; g.total += Number(it.anggaran) || 0; });
+    const bidang = [...new Set(res.items.map(it => it.bidang).filter(Boolean))];
+    const total = res.items.reduce((a, it) => a + (Number(it.anggaran) || 0), 0);
+    const anyWaktu = res.items.some(it => it.months.length);
+    const W = res.warnings;
+    body.innerHTML = `
+      ${sheetSel()}
+      <div class="imp-sum">
+        <div class="imp-sum-n">${res.items.length} kegiatan · ${groups.length} jenis upaya</div>
+        ${bidang.length ? `<div class="small">Bidang: ${bidang.map(esc).join(', ')}</div>` : ''}
+        <div class="muted small">${esc(res.title || st.fileName)}</div>
+        ${total ? `<div class="small">Total rincian anggaran: <b>${formatRp(total)}</b> (setahun)</div>` : ''}
+      </div>
+      <h4>Klaster tujuan per jenis upaya</h4>
+      <p class="muted small">Diambil dari kolom Klaster bila terisi; bila kosong, diusulkan otomatis — periksa dan ubah bila perlu.</p>
+      <div class="imp-groups">${groups.map(g => `<div class="imp-g">
+        <span class="imp-g-t"><b>${esc(g.it.no ? g.it.no + '. ' : '')}${esc(g.it.jenis_upaya || '(tanpa jenis upaya)')}</b>
+          <span class="muted small">${esc(g.it.bidang || '')}${g.it.bidang ? ' · ' : ''}${g.n} kegiatan${g.total ? ' · ' + formatRp(g.total) : ''}${st.src[g.k] ? ` · <i>${st.src[g.k] === 'file' ? 'klaster dari file' : 'usulan'}</i>` : ''}</span></span>
+        <select data-map="${esc(g.k)}" aria-label="Klaster untuk ${esc(g.it.jenis_upaya)}"><option value="">— pilih klaster —</option>${boards.map(b => `<option value="${b.id}" ${st.map[g.k] === b.id ? 'selected' : ''}>${esc(b.nama)}</option>`).join('')}</select></div>`).join('')}</div>
+      <h4>Bulan</h4>
+      <p class="muted small">${anyWaktu ? 'Dicentang sesuai kolom Waktu Pelaksanaan. Tiap kegiatan dibuat satu kartu per bulan pelaksanaannya.' : 'File tidak punya kolom Waktu Pelaksanaan (mis. RUK) — pilih bulannya.'}</p>
+      <label>Tahun <input type="number" id="imp-year" value="${st.year}" min="2020" max="2100" class="inline-num"></label>
+      <div class="month-grid">${BULAN_NAMA.map((m, i) => `<label class="mcheck"><input type="checkbox" data-month="${i + 1}" ${st.months.includes(i + 1) ? 'checked' : ''}>${m.slice(0, 3)}</label>`).join('')}</div>
+      ${W.length ? `<details class="imp-warn" ${W.length <= 6 ? 'open' : ''}><summary><b>Perlu diperiksa di file (${W.length})</b> <span class="muted small">— tetap diimpor apa adanya</span></summary>
+        <ul>${W.map(w => `<li><b>Baris ${w.row}</b> · ${esc(w.judul)}<br><span class="small">${esc(w.text)}</span></li>`).join('')}</ul></details>` : '<p class="ok small">✓ Hitungan rincian anggaran cocok semua.</p>'}
+      <p class="preview small">${plan ? `Akan dibuat <b>${plan.created}</b> kartu baru${plan.updated ? `, <b>${plan.updated}</b> diperbarui` : ''}${plan.same ? `, ${plan.same} sudah sama` : ''}.${plan.updated ? ' Kartu yang sudah ada hanya diperbarui isi RPK-nya; status, foto, dan catatan tidak berubah.' : ''}` : ''}
+        ${plan && plan.unmapped.length ? `<br><span class="err">Belum ada klaster: ${plan.unmapped.map(esc).join('; ')}</span>` : ''}</p>`;
+    goBtn.disabled = !plan || (!plan.ops.length && !plan.unmapped.length);
+  }
+
+  function sheetSel() {
+    if (!st.wb || st.wb.sheets.length < 2) return '';
+    return `<label>Lembar<select id="imp-sheet">${st.wb.sheets.map((sh, i) => `<option value="${i}" ${sh === st.sheet ? 'selected' : ''}>${esc(sh.name)}${findHeader(sh.rows) ? '' : ' (tanpa tabel)'}</option>`).join('')}</select></label>`;
+  }
+
+  function useSheet(sh) {
+    st.sheet = sh; st.months = null; st.year = null; st.map = {}; st.src = {};
+    st.res = sh ? parseRpkRows(sh.rows, fillMerges(sh), { sheetName: sh.name }) : { items: [], warnings: [] };
+    draw();
+  }
+
+  dlg.querySelector('#imp-file').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    st.fileName = f.name;
+    dlg.querySelector('#imp-fname').textContent = f.name;
+    body.innerHTML = '<p class="muted small">Membaca file…</p>';
+    try {
+      if (!/\.xlsx$/i.test(f.name)) throw new Error('Format harus .xlsx. Untuk file .xls lama: buka di Excel → Simpan Sebagai → Buku Kerja Excel (.xlsx).');
+      if (f.size > 15 * 1024 * 1024) throw new Error('File terlalu besar (maks 15 MB)');
+      st.wb = await readXlsx(await f.arrayBuffer());
+      useSheet(pickSheet(st.wb.sheets) || st.wb.sheets[0]);
+    } catch (err) { st.res = null; body.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  });
+  dlg.querySelector('#imp-tsv').addEventListener('input', e => {
+    const rows = parseTSV(e.target.value || '');
+    st.wb = null; st.fileName = 'Tempelan dari Excel';
+    useSheet(rows.length ? { name: 'Tempelan', rows, merges: [] } : null);
+  });
+  body.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'imp-sheet') { useSheet(st.wb.sheets[Number(t.value)]); return; }
+    if (t.dataset.map !== undefined) st.map[t.dataset.map] = t.value;
+    if (t.id === 'imp-year') st.year = Number(t.value) || st.year;
+    if (t.dataset.month) st.months = [...body.querySelectorAll('[data-month]:checked')].map(x => Number(x.dataset.month));
+    draw();
+  });
 }
 
 /* ============================ Menu ⋮, PIN, bulan ============================ */
@@ -1218,7 +1360,7 @@ function menuSheet() {
   const me = state.me;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const items = [
-    ...(me.peran === 'admin' ? [{ label: 'Pengguna', icon: 'users', run: () => go('#/pengguna') }] : []),
+    ...(me.peran === 'admin' ? [{ label: 'Pengguna', icon: 'users', run: () => go('#/pengguna') }, { label: 'Impor RPK dari Excel', icon: 'upload', run: () => importDialog() }] : []),
     { label: `Sinkronkan sekarang${state.pending ? ` (${state.pending} menunggu)` : ''}`, icon: 'refresh', run: () => sync() },
     ...(!standalone ? [{ label: 'Pasang di HP', icon: 'phone', run: installApp }] : []),
     { label: 'Ganti PIN', icon: 'key', run: pinDialog },

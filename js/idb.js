@@ -49,6 +49,7 @@ export const files = {
 
 export const outbox = {
   add: op => tx('outbox', 'readwrite', s => s.add(op)),
+  addMany: ops => tx('outbox', 'readwrite', s => { ops.forEach(op => s.add(op)); return null; }),
   all: () => tx('outbox', 'readonly', s => s.getAll()),
   del: seq => tx('outbox', 'readwrite', s => s.delete(seq)),
   clear: () => tx('outbox', 'readwrite', s => s.clear()),
