@@ -20,7 +20,9 @@ var SCHEMA = {
   Kartu: ['id', 'board_id', 'periode', 'jenis_upaya', 'judul', 'tujuan', 'sasaran', 'target', 'pj',
     'anggota', 'tgl_mulai', 'tgl_target', 'waktu', 'kebutuhan_sd', 'rincian_anggaran', 'sumber_anggaran',
     'lintas_sektor', 'indikator_output', 'indikator_outcome', 'status', 'progres', 'alasan', 'rencana',
-    'tgl_target_baru', 'urutan', 'arsip', 'dibuat_oleh', 'dibuat', 'diubah_oleh', 'diubah'],
+    'tgl_target_baru', 'urutan', 'arsip', 'dibuat_oleh', 'dibuat', 'diubah_oleh', 'diubah',
+    // kolom tambahan (Des 2026) — selalu DITAMBAH DI BELAKANG agar data lama tetap di kolomnya
+    'bidang', 'no_rpk', 'anggaran', 'kode_rpk'],
   Catatan: ['id', 'kartu_id', 'user_id', 'tipe', 'isi', 'waktu'],
   Bukti: ['id', 'kartu_id', 'user_id', 'file_id', 'thumb_id', 'nama', 'keterangan', 'waktu', 'arsip', 'diubah'],
   Sesi: ['token_hash', 'user_id', 'dibuat', 'kedaluwarsa']
@@ -30,7 +32,7 @@ var SCHEMA = {
 var CARD_FIELDS = ['board_id', 'periode', 'jenis_upaya', 'judul', 'tujuan', 'sasaran', 'target', 'pj',
   'anggota', 'tgl_mulai', 'tgl_target', 'waktu', 'kebutuhan_sd', 'rincian_anggaran', 'sumber_anggaran',
   'lintas_sektor', 'indikator_output', 'indikator_outcome', 'status', 'progres', 'alasan', 'rencana',
-  'tgl_target_baru', 'urutan', 'arsip'];
+  'tgl_target_baru', 'urutan', 'arsip', 'bidang', 'no_rpk', 'anggaran', 'kode_rpk'];
 var STATUSES = ['belum', 'berjalan', 'selesai', 'tidak'];
 var ROLES = ['admin', 'anggota', 'pengamat'];
 
@@ -89,6 +91,7 @@ function setup() {
   Object.keys(SCHEMA).forEach(function (name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
     var h = SCHEMA[name];
+    if (sh.getMaxColumns() < h.length) sh.insertColumnsAfter(sh.getMaxColumns(), h.length - sh.getMaxColumns());
     sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#e8eefc');
     sh.setFrozenRows(1);
     // Semua sel sebagai teks polos supaya tanggal "2025-01-15" tidak diubah otomatis.
@@ -245,6 +248,7 @@ function dataFor_(me, since) {
     boards: boards,
     members: table_('Anggota').rows.filter(function (m) { return ids[m.board_id]; }),
     serverTime: REQ_TIME_ || now_(),
+    fitur: 'rpk2', // server mengenal kolom bidang/no_rpk/anggaran/kode_rpk & impor ulang aman
     delta: false
   };
   var allCards = table_('Kartu').rows;
@@ -330,7 +334,12 @@ function saveCard_(me, d) {
     card = { id: d.id, status: 'belum', progres: '0', dibuat_oleh: me.id, dibuat: now_() };
   }
   var oldStatus = card.status;
+  // Impor ulang RPK ke kartu yang sudah ada: hanya isi RPK yang diperbarui; status, progres, klaster, bulan,
+  // penanggung jawab, alasan/rencana, dan arsip yang sudah diisi staf tidak disentuh.
+  var keep = existing && d._impor ? ['board_id', 'periode', 'status', 'progres', 'urutan', 'arsip', 'anggota',
+    'tgl_mulai', 'tgl_target', 'alasan', 'rencana', 'tgl_target_baru'] : [];
   CARD_FIELDS.forEach(function (f) {
+    if (keep.indexOf(f) >= 0) return;
     if (d[f] !== undefined) card[f] = String(d[f] === null ? '' : d[f]);
   });
   if (STATUSES.indexOf(card.status) < 0) card.status = 'belum';
@@ -510,9 +519,26 @@ function sheet_(name) {
   if (!sh) throw err_('Tab "' + name + '" belum ada. Jalankan setup().', 'error');
   return sh;
 }
+// Tambahkan kolom baru di Sheet lama secara otomatis (sekali; dicatat di Script Properties).
+function ensureColumns_(name, sh) {
+  var h = SCHEMA[name];
+  var props = PropertiesService.getScriptProperties();
+  var key = 'COLS_' + name;
+  if (props.getProperty(key) === String(h.length)) return;
+  if (sh.getMaxColumns() < h.length) sh.insertColumnsAfter(sh.getMaxColumns(), h.length - sh.getMaxColumns());
+  var cur = sh.getRange(1, 1, 1, h.length).getValues()[0];
+  for (var i = 0; i < h.length; i++) {
+    if (String(cur[i] || '') === h[i]) continue;
+    if (cur[i] !== '' && cur[i] !== null) throw err_('Kolom ' + (i + 1) + ' di tab "' + name + '" berisi "' + cur[i] + '", seharusnya "' + h[i] + '". Jangan menyisipkan/menggeser kolom di Sheet.', 'error');
+    sh.getRange(1, i + 1).setValue(h[i]).setFontWeight('bold').setBackground('#e8eefc');
+    sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+  }
+  props.setProperty(key, String(h.length));
+}
 function table_(name) {
   if (MEMO_[name]) return MEMO_[name];
   var sh = sheet_(name);
+  ensureColumns_(name, sh);
   var h = SCHEMA[name];
   var n = sh.getLastRow() - 1;
   var vals = n > 0 ? sh.getRange(2, 1, n, h.length).getValues() : [];
