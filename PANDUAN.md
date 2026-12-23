@@ -1,4 +1,4 @@
-# Panduan Pemasangan Monitoring Kinerja Digital Puskesmas
+# Panduan Pemasangan Monitoring Kinerja Digital Puskesmas Abung Kunang
 
 Aplikasi ini terdiri dari 3 bagian, semuanya gratis:
 
@@ -26,7 +26,7 @@ Waktu pemasangan: ±30 menit. Ikuti urutannya.
    `Admin pertama dibuat. Email: ... PIN: 123456`
    **Catat email dan PIN ini.** Ini akun admin (Kepala Puskesmas).
 7. Klik **Terapkan → Deployment baru** → ikon roda gigi → **Aplikasi web**:
-   - Deskripsi: `Monitoring Kinerja Digital Puskesmas`
+   - Deskripsi: `Monitoring Kinerja Digital Puskesmas Abung Kunang`
    - Jalankan sebagai: **Saya**
    - Yang memiliki akses: **Siapa saja**
    - Klik **Terapkan**, lalu **salin URL Aplikasi web** (berakhiran `/exec`).

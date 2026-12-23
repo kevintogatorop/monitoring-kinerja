@@ -1,6 +1,6 @@
-# Monitoring Kinerja Digital Puskesmas
+# Monitoring Kinerja Digital Puskesmas Abung Kunang
 
-_Pemantauan Rencana Pelaksanaan Kegiatan Puskesmas_
+_Pemantauan Rencana Pelaksanaan Kegiatan Puskesmas Abung Kunang_
 
 Aplikasi kanban sederhana (mirip Trello) untuk memantau progres **Rencana Pelaksanaan Kegiatan (RPK)** Puskesmas:
 papan per klaster, kartu per kegiatan per bulan, status Belum Mulai / Sedang Berjalan / Selesai / Tidak Terlaksana,

@@ -1,6 +1,6 @@
 // Service worker: simpan kerangka aplikasi agar bisa dibuka tanpa internet.
 // Naikkan VERSION setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'rpk-v7';
+const VERSION = 'rpk-v8';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/config.js', 'js/app.js', 'js/store.js', 'js/core.js', 'js/idb.js', 'js/backend.js', 'js/demo-seed.js',

@@ -1,7 +1,7 @@
 {
-  "name": "Monitoring Kinerja Digital Puskesmas",
-  "short_name": "MKD Puskesmas",
-  "description": "Pemantauan Rencana Pelaksanaan Kegiatan Puskesmas",
+  "name": "Monitoring Kinerja Digital Puskesmas Abung Kunang",
+  "short_name": "MKD Abung Kunang",
+  "description": "Pemantauan Rencana Pelaksanaan Kegiatan Puskesmas Abung Kunang",
   "lang": "id",
   "start_url": "./",
   "scope": "./",
