@@ -31,6 +31,7 @@ export async function init() {
   state.backend = url ? new RemoteBackend(url) : new DemoBackend();
   const session = await kv.get('session');
   server = await kv.get('snapshot');
+  if (server) normalizeCards(server.cards);
   state.lastSync = await kv.get('lastSync');
   lastFull = (await kv.get('lastFull')) || 0;
   if (session && server) {
@@ -55,6 +56,17 @@ async function rebuild() {
   emit();
 }
 
+// Server lama (sebelum rpk3) membaca bulan "2026-12" dari Sheet sebagai "2026-12-01": kembalikan ke yyyy-MM.
+function normalizeCards(cards) {
+  for (const c of cards || []) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(c.periode || '');
+    if (!m) continue;
+    let y = +m[1], mo = +m[2];
+    if (+m[3] >= 28) { mo++; if (mo > 12) { mo = 1; y++; } } // tgl 1 bergeser ke akhir bulan sebelumnya karena zona waktu
+    c.periode = `${y}-${String(mo).padStart(2, '0')}`;
+  }
+}
+
 // Gabungkan jawaban server. Jawaban "delta" hanya berisi baris yang berubah.
 async function saveServer(res) {
   const d = res.data;
@@ -75,10 +87,12 @@ async function saveServer(res) {
     server.bukti = merge(server.bukti, d.bukti, r => r.arsip === 'ya').filter(b => cardIds.has(b.kartu_id));
     server.serverTime = d.serverTime;
     server.fitur = d.fitur || '';
+    normalizeCards(server.cards);
     // akses ke papan berubah (mis. baru ditambahkan ke papan): perlu unduh penuh
     if (d.boards.map(b => b.id).sort().join() !== prevBoards) needFull = true;
   } else {
     server = d;
+    normalizeCards(server.cards);
     lastFull = Date.now();
     needFull = false;
     await kv.set('lastFull', lastFull);
@@ -168,7 +182,7 @@ async function doSync() {
     for (let i = 0; i < light.length; i += 25) batches.push(light.slice(i, i + 25));
     heavy.forEach(o => batches.push([o])); // foto dikirim satu per satu
     let res = null;
-    const since = () => (!needFull && server && server.serverTime && Date.now() - lastFull < FULL_EVERY) ? server.serverTime : undefined;
+    const since = () => (!needFull && server && server.serverTime && server.fitur === 'rpk3' && Date.now() - lastFull < FULL_EVERY) ? server.serverTime : undefined;
     for (const batch of batches) {
       res = await state.backend.call('sync', { since: since(), ops: batch.map(({ opId, type, data }) => ({ opId, type, data })) }, state.token);
       for (const r of res.results) {

@@ -1197,7 +1197,7 @@ const rpkCardId = (kode, y, m) => `k_rpk_${y}${String(m).padStart(2, '0')}_${kod
 function importDialog(defBoard) {
   const boards = sortedBoards().filter(x => canEdit(state.me, x.id, D().members));
   if (!boards.length) { toast('Anda belum menjadi admin/anggota klaster mana pun', 'error'); return; }
-  if (D().fitur !== 'rpk2') {
+  if (!['rpk2', 'rpk3'].includes(D().fitur)) {
     toast(state.online === false ? 'Impor RPK perlu internet sekali untuk memeriksa versi server. Coba lagi saat online.'
       : 'Server (Apps Script) belum diperbarui. Admin: tempel Code.gs terbaru di Apps Script lalu Terapkan → Versi baru, kemudian coba lagi.', 'error');
     sync();

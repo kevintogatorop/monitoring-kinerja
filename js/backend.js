@@ -77,7 +77,7 @@ export class DemoBackend {
       boards,
       members: db.members.filter(m => ids.has(m.board_id)),
       serverTime: this.reqTime || nowIso(),
-      fitur: 'rpk2',
+      fitur: 'rpk3',
       delta: false,
     };
     if (!since) {
