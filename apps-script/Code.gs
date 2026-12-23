@@ -39,7 +39,7 @@ var ROLES = ['admin', 'anggota', 'pengamat'];
 /* ============================ Entry points ============================ */
 
 function doGet() {
-  return json_({ ok: true, app: 'monitoring-kinerja', waktu: now_() });
+  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'rpk2', waktu: now_() });
 }
 
 function doPost(e) {
