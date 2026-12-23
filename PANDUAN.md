@@ -83,8 +83,19 @@ Menu lain (Pengguna, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di p
 2. **⋮ → Pengguna** → tombol hijau **+** untuk setiap staf (maksimal 50 aktif). Tombol **Acak** membuat PIN awal;
    sampaikan email + PIN langsung ke staf.
 3. Menu **Klaster** → buka klaster → ikon **⚙** → tambahkan anggota dan perannya.
-4. Masih di **⚙ → Impor kegiatan dari RPK**: di Excel, blok baris kegiatan RPK (15 kolom sesuai format RPK),
-   salin, tempel, pilih bulan, lalu **Impor**. Kegiatan rutin bisa dibuat untuk 12 bulan sekaligus.
+4. **Impor RPK dari Excel** (menu ⋮ → *Impor RPK dari Excel*, atau ⚙ di klaster): pilih file RPK `.xlsx`.
+   - Kolom dikenali dari judul kolom (No, Klaster, Jenis Upaya Kesehatan, Kegiatan, Tujuan, Sasaran, Target, Penanggung Jawab,
+     Waktu Pelaksanaan, Kebutuhan Sumber Daya, Rincian Anggaran, Sumber Anggaran, Lintas Sektor, Indikator Kerja).
+     Lembar "RPK" dipilih otomatis; lembar RUK juga bisa (tanpa kolom Waktu → bulan dipilih manual).
+   - Baris bagian (YANKES / KESMAS / P2) menjadi **Bidang**; sel gabungan dan baris rincian anggaran tambahan
+     (mis. transport + konsumsi) digabung ke kegiatannya. Teks file tidak diubah.
+   - **Klaster per jenis upaya**: diambil dari kolom Klaster bila terisi; bila kosong, aplikasi mengusulkan — periksa sebelum impor.
+   - **Bulan**: satu kartu per kegiatan per bulan sesuai Waktu Pelaksanaan (mis. "Januari-Desember 2026" → 12 kartu).
+   - **Perlu diperiksa**: hitungan rincian anggaran yang tidak cocok, format angka aneh, rincian yang tampak tersalin — hanya
+     peringatan; data tetap diimpor apa adanya. Perbaiki di file Excel lalu impor ulang.
+   - **Impor ulang aman**: file revisi hanya memperbarui isi RPK kartu yang sudah ada; status, progres, foto, catatan,
+     penanggung jawab, dan alasan/rencana yang sudah diisi staf tidak berubah, dan kartu tidak tergandakan.
+   - Kolom PJ di RPK berisi jabatan ("PJ Program", "Pelaksana TU"). Orangnya tetap dipilih di Info kegiatan → Penanggung jawab.
 
 ### Peran (mengikuti Trello)
 
