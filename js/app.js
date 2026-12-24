@@ -1217,8 +1217,7 @@ function importDialog(defBoard) {
   async () => {
     const plan = buildPlan();
     if (!plan) return false;
-    if (plan.unmapped.length) throw new Error(`Pilih klaster untuk: ${plan.unmapped.join('; ')}`);
-    if (!plan.ops.length) { toast('Tidak ada perubahan — semua kegiatan sudah sama dengan file', 'info'); return true; }
+    if (!plan.ops.length) { toast(plan.unmapped.length ? 'Tidak ada kegiatan untuk klaster Anda di file ini' : 'Tidak ada perubahan — semua kegiatan sudah sama dengan file', 'info'); return true; }
     if (plan.ops.length > 1500) throw new Error(`Terlalu banyak (${plan.ops.length}). Maksimal 1.500 per impor — kurangi bulan.`);
     await dispatchMany(plan.ops);
     toast(`${plan.created} kegiatan dibuat${plan.updated ? `, ${plan.updated} diperbarui` : ''}. Dikirim ke server bertahap.`, 'info');
@@ -1239,9 +1238,11 @@ function importDialog(defBoard) {
       const k = groupKey(it);
       if (st.map[k] !== undefined) return;
       const n = it.klaster_no || suggestKlaster(it.jenis_upaya, it.bidang);
-      const b = (n && boardForKlaster(n, boards)) || (defBoard && boards.find(x => x.id === defBoard.id)) || null;
+      // Klaster bernomor yang bukan milik pengguna ini (mis. admin klaster lain) → dilewati, jangan dimasukkan ke klaster sendiri.
+      const b = n ? boardForKlaster(n, boards) : (defBoard && boards.find(x => x.id === defBoard.id));
       st.map[k] = b ? b.id : '';
-      st.src = st.src || {}; st.src[k] = it.klaster_no ? 'file' : n ? 'usulan' : '';
+      st.src = st.src || {};
+      st.src[k] = n && !b ? 'lain' : it.klaster_no ? 'file' : n ? 'usulan' : '';
     });
   }
 
@@ -1299,11 +1300,11 @@ function importDialog(defBoard) {
         ${total ? `<div class="small">Total rincian anggaran: <b>${formatRp(total)}</b> (setahun)</div>` : ''}
       </div>
       <h4>Klaster tujuan per jenis upaya</h4>
-      <p class="muted small">Diambil dari kolom Klaster bila terisi; bila kosong, diusulkan otomatis — periksa dan ubah bila perlu.</p>
+      <p class="muted small">Diambil dari kolom Klaster bila terisi; bila kosong, diusulkan otomatis — periksa dan ubah bila perlu. Admin klaster hanya bisa mengimpor ke klasternya sendiri; jenis upaya klaster lain dilewati.</p>
       <div class="imp-groups">${groups.map(g => `<div class="imp-g">
         <span class="imp-g-t"><b>${esc(g.it.no ? g.it.no + '. ' : '')}${esc(g.it.jenis_upaya || '(tanpa jenis upaya)')}</b>
-          <span class="muted small">${esc(g.it.bidang || '')}${g.it.bidang ? ' · ' : ''}${g.n} kegiatan${g.total ? ' · ' + formatRp(g.total) : ''}${st.src[g.k] ? ` · <i>${st.src[g.k] === 'file' ? 'klaster dari file' : 'usulan'}</i>` : ''}</span></span>
-        <select data-map="${esc(g.k)}" aria-label="Klaster untuk ${esc(g.it.jenis_upaya)}"><option value="">— pilih klaster —</option>${boards.map(b => `<option value="${b.id}" ${st.map[g.k] === b.id ? 'selected' : ''}>${esc(b.nama)}</option>`).join('')}</select></div>`).join('')}</div>
+          <span class="muted small">${esc(g.it.bidang || '')}${g.it.bidang ? ' · ' : ''}${g.n} kegiatan${g.total ? ' · ' + formatRp(g.total) : ''}${st.src[g.k] ? ` · <i>${st.src[g.k] === 'file' ? 'klaster dari file' : st.src[g.k] === 'lain' ? 'milik klaster lain — dilewati' : 'usulan'}</i>` : ''}</span></span>
+        <select data-map="${esc(g.k)}" aria-label="Klaster untuk ${esc(g.it.jenis_upaya)}"><option value="">— lewati (tidak diimpor) —</option>${boards.map(b => `<option value="${b.id}" ${st.map[g.k] === b.id ? 'selected' : ''}>${esc(b.nama)}</option>`).join('')}</select></div>`).join('')}</div>
       <h4>Bulan</h4>
       <p class="muted small">${anyWaktu ? 'Dicentang sesuai kolom Waktu Pelaksanaan. Tiap kegiatan dibuat satu kartu per bulan pelaksanaannya.' : 'File tidak punya kolom Waktu Pelaksanaan (mis. RUK) — pilih bulannya.'}</p>
       <label>Tahun <input type="number" id="imp-year" value="${st.year}" min="2020" max="2100" class="inline-num"></label>
@@ -1311,8 +1312,8 @@ function importDialog(defBoard) {
       ${W.length ? `<details class="imp-warn" ${W.length <= 6 ? 'open' : ''}><summary><b>Perlu diperiksa di file (${W.length})</b> <span class="muted small">— tetap diimpor apa adanya</span></summary>
         <ul>${W.map(w => `<li><b>Baris ${w.row}</b> · ${esc(w.judul)}<br><span class="small">${esc(w.text)}</span></li>`).join('')}</ul></details>` : '<p class="ok small">✓ Hitungan rincian anggaran cocok semua.</p>'}
       <p class="preview small">${plan ? `Akan dibuat <b>${plan.created}</b> kartu baru${plan.updated ? `, <b>${plan.updated}</b> diperbarui` : ''}${plan.same ? `, ${plan.same} sudah sama` : ''}.${plan.updated ? ' Kartu yang sudah ada hanya diperbarui isi RPK-nya; status, foto, dan catatan tidak berubah.' : ''}` : ''}
-        ${plan && plan.unmapped.length ? `<br><span class="err">Belum ada klaster: ${plan.unmapped.map(esc).join('; ')}</span>` : ''}</p>`;
-    goBtn.disabled = !plan || (!plan.ops.length && !plan.unmapped.length);
+        ${plan && plan.unmapped.length ? `<br><span class="muted">Dilewati (tidak diimpor): ${plan.unmapped.map(esc).join('; ')}</span>` : ''}</p>`;
+    goBtn.disabled = !plan || !plan.ops.length;
   }
 
   function sheetSel() {
