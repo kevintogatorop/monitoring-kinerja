@@ -111,7 +111,7 @@ Menu lain (Pengguna, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di p
 1. Buka aplikasi → layar **Kegiatan** langsung menampilkan **Tugas saya** bulan ini.
 2. Ketuk sebuah kegiatan → terbuka seperti layar chat:
    - Ketuk status di atas: **Belum · Berjalan · Selesai · Tidak**. Saat Berjalan, atur progres dengan **−** / **+**.
-   - Ketuk **📷** di bawah untuk memotret bukti (atau **📎** untuk memilih foto/PDF dari galeri). Tulisan di kotak
+   - Ketuk **📷** di bawah untuk memotret bukti (atau **📎** untuk memilih foto, PDF, Word .docx, atau Excel .xlsx). Tulisan di kotak
      ketik ikut menjadi keterangan foto.
    - Tulis perkembangan atau kendala, lalu ketuk tombol kirim.
    - Bila **Tidak** terlaksana, aplikasi meminta alasan, rencana penyelesaian, dan tanggal target baru.
@@ -158,5 +158,6 @@ Menu lain (Pengguna, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di p
   pertimbangkan login dengan akun Google.
 - Semua permintaan dijalankan atas nama akun Google pemilik skrip; Apps Script membatasi ±30 permintaan bersamaan,
   cukup untuk 50 pengguna.
-- Foto diperkecil otomatis (maks. 1600 px) sebelum diunggah agar hemat kuota. PDF maksimal 8 MB.
+- Foto diperkecil otomatis (maks. 1280 px, ±180 KB) sebelum diunggah agar hemat kuota.
+- Dokumen PDF, Word (.docx), dan Excel (.xlsx): maksimal **10 MB per berkas** (disarankan < 5 MB). Format lama .doc/.xls tidak diterima — simpan ulang sebagai .docx/.xlsx atau PDF. Word yang berisi banyak gambar sebaiknya disimpan sebagai PDF.
 - Jika dua orang mengubah kolom yang sama pada kartu yang sama saat offline, perubahan yang terkirim terakhir yang dipakai.
