@@ -131,6 +131,9 @@ export async function dispatch(type, data) {
   const op = { opId: uid('op'), type, data, t: nowIso() };
   if (type === 'bukti.add' && data.thumb) {
     await files.set(`pending:${data.id}`, { mime: 'image/jpeg', data: data.thumb });
+  } else if (type === 'bukti.add' && data.full) {
+    // dokumen (PDF/Word/Excel): simpan salinan agar bisa dibuka sebelum terkirim
+    await files.set(`pending:${data.id}`, { mime: data.mime, data: data.full });
   }
   await outbox.add(op);
   applyOp(state.data, op, state.me);

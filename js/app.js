@@ -377,9 +377,9 @@ function timeline(c) {
     const sender = mine ? '' : `<b class="sender" style="color:${avatarColor(uidv)}">${esc(u ? u.nama : '?')}</b>`;
     if (it.kind === 'bukti') {
       const b = it.b;
-      const pdf = /\.pdf$/i.test(b.nama);
+      const doc = docKind(b.nama);
       html += `<div class="msg ${mine ? 'out' : 'in'} media">${sender}
-        <button class="media-btn" data-act="bukti-view" data-bid="${b.id}" aria-label="Lihat foto">${pdf ? `<span class="pdf">${icon('file')}<span>${esc(b.nama)}</span></span>` : `<img data-thumb="${b.id}" alt="Foto bukti">`}</button>
+        <button class="media-btn" data-act="bukti-view" data-bid="${b.id}" aria-label="${doc ? `Buka ${esc(b.nama)}` : 'Lihat foto'}">${doc ? docTile(b) : `<img data-thumb="${b.id}" alt="Foto bukti">`}</button>
         ${b.keterangan ? `<div class="txt">${esc(b.keterangan)}</div>` : ''}
         <span class="meta">${b._pending ? `${icon('clock')} menunggu sinyal · ` : ''}${hhmm(b.waktu)}</span></div>`;
     } else {
@@ -416,7 +416,7 @@ VIEWS.k = {
     const ed = canEdit(state.me, c.board_id, D().members);
     return `<form class="composer ${ed ? 'can-photo' : ''}" id="composer">
       <div class="cbox">
-        ${ed ? `<label class="cbtn" aria-label="Lampirkan foto atau PDF dari galeri">${icon('clip')}<input type="file" id="f-attach" accept="image/*,application/pdf" multiple hidden></label>` : ''}
+        ${ed ? `<label class="cbtn" aria-label="Lampirkan foto, PDF, Word, atau Excel">${icon('clip')}<input type="file" id="f-attach" accept="${ATTACH_ACCEPT}" multiple hidden></label>` : ''}
         <textarea id="msg" rows="1" placeholder="${ed ? 'Tulis perkembangan…' : 'Tulis catatan…'}"></textarea>
         ${ed ? `<label class="cbtn cam" aria-label="Ambil foto">${icon('camera')}<input type="file" id="f-cam" accept="image/*" capture="environment" hidden></label>` : ''}
       </div>
@@ -548,7 +548,7 @@ function updateInfo(c) {
   const bukti = buktiOf(c.id);
   document.getElementById('media-n').textContent = bukti.length ? `(${bukti.length})` : '';
   document.getElementById('info-media').innerHTML = bukti.map(b => `<div class="mg">
-    <button class="mg-img" data-act="bukti-view" data-bid="${b.id}" aria-label="Lihat foto">${/\.pdf$/i.test(b.nama) ? `<span class="pdf">${icon('file')}PDF</span>` : `<img data-thumb="${b.id}" alt="">`}</button>
+    <button class="mg-img" data-act="bukti-view" data-bid="${b.id}" aria-label="${docKind(b.nama) ? `Buka ${esc(b.nama)}` : 'Lihat foto'}">${docKind(b.nama) ? docTile(b, false) : `<img data-thumb="${b.id}" alt="">`}</button>
     ${ed ? `<button class="mg-del" data-act="bukti-del" data-bid="${b.id}" aria-label="Hapus foto">${icon('trash')}</button>` : ''}</div>`).join('') || '<p class="muted small">Belum ada foto. Kirim dari layar kegiatan lewat tombol 📷.</p>';
   loadThumbs(app);
   const by = userById(c.dibuat_oleh), ub = userById(c.diubah_oleh);
@@ -849,6 +849,17 @@ function openComposer(btn) {
 
 /* ---------- Foto & berkas bukti ---------- */
 
+// Dokumen yang boleh dilampirkan (selain foto). Batas 10 MB per berkas: kiriman jadi ±13 MB setelah base64.
+const DOC_TYPES = {
+  pdf: { mime: 'application/pdf', label: 'PDF', color: '#b91c1c' },
+  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word', color: '#2563eb' },
+  xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel', color: '#15803d' },
+};
+const DOC_MAX = 10 * 1024 * 1024;
+const docKind = name => { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return m && DOC_TYPES[m[1].toLowerCase()] ? m[1].toLowerCase() : null; };
+const docTile = (b, withName = true) => { const k = DOC_TYPES[docKind(b.nama)]; return `<span class="pdf doc" style="--dc:${k.color}">${icon('file')}<b>${k.label}</b>${withName ? `<span>${esc(b.nama)}</span>` : ''}</span>`; };
+const ATTACH_ACCEPT = `image/*,${Object.keys(DOC_TYPES).map(k => `.${k},${DOC_TYPES[k].mime}`).join(',')}`;
+
 async function imageToBase64(file, maxDim, quality) {
   let src;
   try { src = await createImageBitmap(file); } catch {
@@ -869,9 +880,14 @@ async function uploadFiles(cardId, list, keterangan) {
   for (const f of list) {
     try {
       let full, thumb = '', mime = 'image/jpeg', nama = f.name;
-      if (f.type === 'application/pdf') {
-        if (f.size > 8 * 1024 * 1024) { toast(`${f.name}: PDF maksimal 8 MB`, 'error'); continue; }
-        full = await fileToBase64(f); mime = 'application/pdf';
+      const kind = docKind(f.name) || Object.keys(DOC_TYPES).find(k => DOC_TYPES[k].mime === f.type);
+      if (kind) {
+        if (f.size > DOC_MAX) { toast(`${f.name}: ${(f.size / 1048576).toFixed(1)} MB, maksimal 10 MB per berkas. Untuk Word bergambar, simpan sebagai PDF agar lebih kecil.`, 'error'); continue; }
+        if (!f.size) { toast(`${f.name}: berkas kosong`, 'error'); continue; }
+        full = await fileToBase64(f); mime = DOC_TYPES[kind].mime;
+        if (!docKind(nama)) nama = `${nama}.${kind}`;
+      } else if (/\.(doc|xls|ppt|pptx)$/i.test(f.name)) {
+        toast(`${f.name}: format lama/belum didukung. Simpan ulang sebagai .docx, .xlsx, atau PDF.`, 'error'); continue;
       } else if (f.type.startsWith('image/')) {
         // cukup jelas untuk bukti, sekitar separuh ukuran sebelumnya (hemat kuota HP dan ruang Drive)
         full = await imageToBase64(f, 1280, 0.72);
@@ -882,7 +898,7 @@ async function uploadFiles(cardId, list, keterangan) {
       n++;
     } catch { toast(`Gagal memproses ${f.name}`, 'error'); }
   }
-  if (n) toast(state.online ? 'Foto terkirim ✓' : 'Foto disimpan di HP, dikirim otomatis saat ada sinyal.', 'info');
+  if (n) toast(state.online ? 'Berkas terkirim ✓' : 'Berkas disimpan di HP, dikirim otomatis saat ada sinyal.', 'info');
 }
 
 function loadThumbs(root) {
@@ -905,10 +921,16 @@ async function viewBukti(bid) {
   document.body.appendChild(box);
   const f = (!bk._pending && await getFile(bid, 'full')) || await getFile(bid, 'thumb');
   const body = box.querySelector('.lb-body');
-  if (!f) { body.innerHTML = '<p>Foto belum tersedia offline.</p>'; return; }
-  if (f.mime === 'application/pdf') {
+  if (!f) { body.innerHTML = `<p>${docKind(bk.nama) ? 'Berkas' : 'Foto'} belum tersedia offline.</p>`; return; }
+  const kind = docKind(bk.nama);
+  if (kind || !/^image\//.test(f.mime)) {
     const blob = await (await fetch(`data:${f.mime};base64,${f.data}`)).blob();
-    body.innerHTML = `<a class="btn primary" href="${URL.createObjectURL(blob)}" target="_blank" rel="noopener">${icon('file')} Buka PDF</a>`;
+    const url = URL.createObjectURL(blob);
+    const k = DOC_TYPES[kind] || { label: 'Berkas', color: '#475569' };
+    body.innerHTML = `<div class="doc-view">${docTile(bk)}<span class="muted small">${blob.size >= 1048576 ? `${(blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(blob.size / 1024))} KB`}</span>
+      ${kind === 'pdf' ? `<a class="btn primary" href="${url}" target="_blank" rel="noopener">${icon('file')} Buka PDF</a>` : ''}
+      <a class="btn ${kind === 'pdf' ? '' : 'primary'}" href="${url}" download="${esc(bk.nama)}">${icon('download')} Unduh ${k.label}</a>
+      ${kind && kind !== 'pdf' ? `<span class="muted small">Dibuka dengan ${kind === 'docx' ? 'Word / Google Dokumen' : 'Excel / Google Spreadsheet'} di HP.</span>` : ''}</div>`;
   } else body.innerHTML = `<img src="data:${f.mime};base64,${f.data}" alt="">`;
 }
 
