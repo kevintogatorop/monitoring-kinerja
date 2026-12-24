@@ -473,3 +473,15 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .msg.media .media-btn .pdf.doc .ic { width: 32px; height: 32px; flex: none; }
 .msg.media .media-btn .pdf.doc b { flex: none; font-size: .8rem; }
 .msg.media .media-btn .pdf.doc span { flex: 1; min-width: 0; }
+/* daftar dokumen final di Info kegiatan */
+.doc-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.doc-row { display: flex; align-items: center; gap: 6px; border: 1.5px solid var(--line); border-radius: 12px; padding: 6px; position: relative; }
+.doc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 4px; text-align: left; cursor: pointer; }
+.doc-open .pdf.doc { flex: none; height: auto; padding: 4px 6px; flex-direction: column; gap: 2px; }
+.doc-open .pdf.doc .ic { width: 28px; height: 28px; }
+.doc-open .pdf.doc b { font-size: .7rem; }
+.doc-meta { display: flex; flex-direction: column; min-width: 0; }
+.doc-meta b { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-row .mg-del { position: static; flex: none; }
+.doc-up { margin-top: 4px; cursor: pointer; }
+.doc-row .mg-del { background: #fee2e2; color: #dc2626; }
