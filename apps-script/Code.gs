@@ -134,6 +134,42 @@ function setup() {
   Logger.log('Setup selesai. Sekarang: Terapkan → Deployment baru → Aplikasi web.');
 }
 
+/**
+ * Buat satu akun Admin Klaster untuk setiap klaster (jalankan sekali dari editor; aman dijalankan ulang).
+ * Peran umum: Anggota; di klasternya sendiri: Admin. Jadi ia hanya bisa melihat & mengelola klaster itu.
+ * Nama & email sementara — ganti di aplikasi (menu ⋮ → Pengguna). PIN awal tampil di "Log eksekusi".
+ */
+function buatAdminKlaster() {
+  var boards = table_('Papan').rows.filter(function (b) { return b.arsip !== 'ya'; })
+    .sort(function (a, b) { return Number(a.urutan || 0) - Number(b.urutan || 0); });
+  var lines = [];
+  withLock_(function () {
+    boards.forEach(function (b, i) {
+      var m = String(b.nama).match(/klaster\s*(\d+)/i);
+      var no = m ? m[1] : String(i + 1);
+      var email = 'admin.klaster' + no + '@ganti.email';
+      var users = table_('Pengguna').rows;
+      var u = users.filter(function (r) { return r.email === email; })[0];
+      var pin = '';
+      if (!u) {
+        if (users.filter(function (r) { return r.aktif === 'ya'; }).length >= MAX_USERS) throw new Error('Batas ' + MAX_USERS + ' pengguna aktif tercapai');
+        pin = String(Math.floor(100000 + Math.random() * 900000));
+        var salt = Utilities.getUuid();
+        u = { id: newId_('u'), nama: 'Admin Klaster ' + no + ' (ganti nama PIC)', email: email, jabatan: 'Admin ' + b.nama,
+          peran: 'anggota', pin_hash: hash_(salt + pin), salt: salt, aktif: 'ya', dibuat: now_(), diubah: now_() };
+        upsert_('Pengguna', u);
+      }
+      var t = table_('Anggota');
+      var mem = t.rows.filter(function (r) { return r.board_id === b.id && r.user_id === u.id; })[0];
+      if (!mem) upsert_('Anggota', { id: newId_('m'), board_id: b.id, user_id: u.id, peran: 'admin', diubah: now_() });
+      else if (mem.peran !== 'admin') { mem.peran = 'admin'; mem.diubah = now_(); upsert_('Anggota', mem); }
+      lines.push(b.nama + '  |  ' + email + '  |  PIN: ' + (pin || '(akun sudah ada, PIN tidak diubah)'));
+    });
+  });
+  Logger.log('Akun Admin Klaster:\n' + lines.join('\n') +
+    '\n\nGanti nama & email di aplikasi: menu ⋮ → Pengguna. Bagikan PIN ke masing-masing PIC dan minta mereka mengganti PIN.');
+}
+
 /** Darurat: setel ulang PIN admin dari editor. Ubah email di bawah, jalankan, lihat log. */
 function resetPinAdmin() {
   var email = Session.getEffectiveUser().getEmail().toLowerCase();
