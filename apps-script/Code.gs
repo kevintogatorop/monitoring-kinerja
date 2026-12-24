@@ -24,7 +24,8 @@ var SCHEMA = {
     // kolom tambahan (Des 2026) — selalu DITAMBAH DI BELAKANG agar data lama tetap di kolomnya
     'bidang', 'no_rpk', 'anggaran', 'kode_rpk'],
   Catatan: ['id', 'kartu_id', 'user_id', 'tipe', 'isi', 'waktu'],
-  Bukti: ['id', 'kartu_id', 'user_id', 'file_id', 'thumb_id', 'nama', 'keterangan', 'waktu', 'arsip', 'diubah'],
+  Bukti: ['id', 'kartu_id', 'user_id', 'file_id', 'thumb_id', 'nama', 'keterangan', 'waktu', 'arsip', 'diubah',
+    'ukuran'], // byte berkas asli (Des 2026, kolom di belakang)
   Sesi: ['token_hash', 'user_id', 'dibuat', 'kedaluwarsa']
 };
 
@@ -35,6 +36,8 @@ var CARD_FIELDS = ['board_id', 'periode', 'jenis_upaya', 'judul', 'tujuan', 'sas
   'tgl_target_baru', 'urutan', 'arsip', 'bidang', 'no_rpk', 'anggaran', 'kode_rpk'];
 var STATUSES = ['belum', 'berjalan', 'selesai', 'tidak'];
 var MAX_FILE_MB = 10;
+function isDocMime_(m) { return !/^image\//.test(String(m || '')); }
+function isDocName_(n) { return /\.(pdf|docx|xlsx)$/i.test(String(n || '')); }
 var FILE_EXT_ = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
@@ -45,7 +48,7 @@ var ROLES = ['admin', 'anggota', 'pengamat'];
 /* ============================ Entry points ============================ */
 
 function doGet() {
-  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'rpk4', waktu: now_() });
+  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'rpk5', waktu: now_() });
 }
 
 function doPost(e) {
@@ -420,17 +423,20 @@ function prepareBukti_(me, d) {
   var mime = d.mime || 'image/jpeg';
   var ext = FILE_EXT_[mime];
   if (!ext) throw err_('Jenis berkas tidak didukung (hanya foto, PDF, Word .docx, Excel .xlsx)', 'invalid');
+  // Kebijakan: dokumen final (PDF/Word/Excel) hanya diunggah admin klaster / admin utama; foto boleh semua anggota.
+  if (isDocMime_(mime) && boardRole_(me, card.board_id) !== 'admin') throw err_('Dokumen final hanya bisa diunggah admin klaster', 'denied');
   // base64 ≈ 4/3 ukuran asli; batas 10 MB per berkas
   if (String(d.full).length > Math.ceil(MAX_FILE_MB * 1048576 / 3) * 4 + 8) throw err_('Berkas lebih dari ' + MAX_FILE_MB + ' MB', 'invalid');
   var folder = periodFolder_(card.periode || 'tanpa-periode');
   var base = safeName_((card.judul || 'kegiatan').slice(0, 40)) + '_' + d.id;
-  var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.full), mime, base + ext));
+  var bytes = Utilities.base64Decode(d.full);
+  var f = folder.createFile(Utilities.newBlob(bytes, mime, base + ext));
   f.setDescription('Bukti kegiatan: ' + card.judul + ' (' + card.periode + ')');
   var thumbId = '';
   if (d.thumb) {
     thumbId = folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.thumb), 'image/jpeg', base + '_kecil.jpg')).getId();
   }
-  return { fileId: f.getId(), thumbId: thumbId, name: f.getName(), cardId: card.id };
+  return { fileId: f.getId(), thumbId: thumbId, name: f.getName(), cardId: card.id, size: bytes.length };
 }
 
 // Tahap 2 (di dalam antrean): catat barisnya. Bila ternyata sudah tercatat oleh kiriman lain, berkas ganda dibuang.
@@ -446,7 +452,7 @@ function saveBuktiRow_(me, d, p) {
   }
   upsert_('Bukti', { id: d.id, kartu_id: p.cardId, user_id: me.id, file_id: p.fileId, thumb_id: p.thumbId,
     nama: String(d.nama || p.name).slice(0, 200), keterangan: String(d.keterangan || '').slice(0, 1000),
-    waktu: now_(), arsip: '', diubah: now_() });
+    waktu: now_(), arsip: '', diubah: now_(), ukuran: String(p.size || '') });
 }
 
 function delBukti_(me, d) {
@@ -454,6 +460,7 @@ function delBukti_(me, d) {
   if (!b) return;
   var card = byId_('Kartu', b.kartu_id);
   if (!card || !canEdit_(me, card.board_id)) throw err_('Tidak punya izin', 'denied');
+  if (isDocName_(b.nama) && boardRole_(me, card.board_id) !== 'admin') throw err_('Dokumen final hanya bisa dihapus admin klaster', 'denied');
   b.arsip = 'ya'; // berkas tetap di Drive, hanya disembunyikan
   b.diubah = now_();
   upsert_('Bukti', b);
