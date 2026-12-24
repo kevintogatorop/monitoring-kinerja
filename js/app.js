@@ -4,7 +4,7 @@ import { readXlsx, fillMerges } from './xlsx.js';
 import { parseRpkRows, pickSheet, suggestKlaster, findHeader, formatRp } from './rpk-import.js';
 import {
   STATUSES, STATUS, ROLE_LABEL, RPK_FIELDS, BOARD_COLORS, uid, todayStr, thisPeriod, boardRole, canEdit,
-  canManageBoard, cardFlags, fmtPeriod, fmtDate, fmtTime, BULAN_NAMA, initials, avatarColor, esc,
+  canManageBoard, cardFlags, fmtPeriod, fmtDate, fmtTime, BULAN_NAMA, initials, avatarColor, esc, isDocName, fmtSize,
 } from './core.js';
 
 const app = document.getElementById('app');
@@ -381,7 +381,7 @@ function timeline(c) {
       html += `<div class="msg ${mine ? 'out' : 'in'} media">${sender}
         <button class="media-btn" data-act="bukti-view" data-bid="${b.id}" aria-label="${doc ? `Buka ${esc(b.nama)}` : 'Lihat foto'}">${doc ? docTile(b) : `<img data-thumb="${b.id}" alt="Foto bukti">`}</button>
         ${b.keterangan ? `<div class="txt">${esc(b.keterangan)}</div>` : ''}
-        <span class="meta">${b._pending ? `${icon('clock')} menunggu sinyal · ` : ''}${hhmm(b.waktu)}</span></div>`;
+        <span class="meta">${b._pending ? `${icon('clock')} menunggu sinyal · ` : ''}${doc && b.ukuran ? `${fmtSize(b.ukuran)} · ` : ''}${hhmm(b.waktu)}</span></div>`;
     } else {
       html += `<div class="msg ${mine ? 'out' : 'in'}">${sender}<div class="txt">${esc(it.n.isi).replace(/\n/g, '<br>')}</div><span class="meta">${hhmm(it.t)}</span></div>`;
     }
@@ -416,7 +416,7 @@ VIEWS.k = {
     const ed = canEdit(state.me, c.board_id, D().members);
     return `<form class="composer ${ed ? 'can-photo' : ''}" id="composer">
       <div class="cbox">
-        ${ed ? `<label class="cbtn" aria-label="Lampirkan foto, PDF, Word, atau Excel">${icon('clip')}<input type="file" id="f-attach" accept="${ATTACH_ACCEPT}" multiple hidden></label>` : ''}
+        ${ed ? `<button type="button" class="cbtn" id="b-attach" aria-label="${canManageBoard(state.me, c.board_id, D().members) ? 'Lampirkan foto atau dokumen final' : 'Lampirkan foto dari galeri'}">${icon('clip')}</button><input type="file" id="f-attach" accept="image/*" multiple hidden>${canManageBoard(state.me, c.board_id, D().members) ? `<input type="file" id="f-doc" accept="${DOC_ACCEPT}" multiple hidden>` : ''}` : ''}
         <textarea id="msg" rows="1" placeholder="${ed ? 'Tulis perkembangan…' : 'Tulis catatan…'}"></textarea>
         ${ed ? `<label class="cbtn cam" aria-label="Ambil foto">${icon('camera')}<input type="file" id="f-cam" accept="image/*" capture="environment" hidden></label>` : ''}
       </div>
@@ -442,7 +442,16 @@ VIEWS.k = {
       dispatch('note.add', { id: uid('n'), kartu_id: c.id, isi });
       ta.value = ''; grow();
     });
-    for (const id of ['f-attach', 'f-cam']) {
+    const battach = document.getElementById('b-attach');
+    if (battach) battach.addEventListener('click', () => {
+      const fdoc = document.getElementById('f-doc');
+      if (!fdoc) { document.getElementById('f-attach').click(); return; }
+      openSheet('<h3>Lampirkan</h3>', [
+        { label: 'Foto dari galeri', icon: 'camera', run: () => document.getElementById('f-attach').click() },
+        { label: 'Dokumen final (PDF, Word, Excel · maks 10 MB)', icon: 'file', color: '#2563eb', run: () => fdoc.click() },
+      ]);
+    });
+    for (const id of ['f-attach', 'f-cam', 'f-doc']) {
       const inp = document.getElementById(id);
       if (inp) inp.addEventListener('change', () => {
         const files = [...inp.files];
@@ -501,7 +510,11 @@ function infoBody(c) {
     <section class="card"><details><summary><h3>Detail RPK</h3><span class="muted small">${c.anggaran !== '' && c.anggaran !== undefined ? `anggaran ${esc(formatRp(c.anggaran))} setahun · ` : ''}tujuan, sasaran, indikator</span></summary>
       ${RPK_FIELDS.map(([k, l]) => `<label>${l}<textarea data-field="${k}" rows="${k === 'rincian_anggaran' ? Math.min(6, Math.max(2, String(c[k] || '').split('\n').length + 1)) : 2}" ${ro}>${esc(c[k])}</textarea></label>`).join('')}
       ${c.anggaran !== '' && c.anggaran !== undefined ? `<p class="small">Jumlah rincian anggaran: <b>${esc(formatRp(c.anggaran))}</b> (setahun, sesuai RPK — bukan per bulan)</p>` : ''}</details></section>
-    <section class="card"><h3>Foto & bukti <span id="media-n" class="muted"></span></h3><div id="info-media" class="media-grid"></div></section>
+    <section class="card"><h3>Dokumen final <span id="doc-n" class="muted"></span></h3>
+      <div id="info-docs" class="doc-list"></div>
+      ${manage ? `<label class="btn block primary doc-up">${icon('upload')}<span>Unggah dokumen final</span><input type="file" id="info-doc" accept="${DOC_ACCEPT}" multiple hidden></label>
+      <p class="muted small">PDF, Word (.docx), Excel (.xlsx) · maks 10 MB per berkas. Hanya admin klaster yang bisa mengunggah dan menghapus dokumen.</p>` : '<p class="muted small">Dokumen final diunggah oleh admin klaster.</p>'}</section>
+    <section class="card"><h3>Foto bukti <span id="media-n" class="muted"></span></h3><div id="info-media" class="media-grid"></div></section>
     ${ed ? `<section class="card actions">
       <button class="row-btn" data-act="card-copy">${icon('copy')}<span>Salin ke bulan lain<small>untuk kegiatan rutin</small></span></button>
       ${editBoards.length > 1 ? `<label class="row-btn">${icon('board')}<span>Pindah klaster<select id="info-move">${editBoards.map(x => `<option value="${x.id}" ${x.id === c.board_id ? 'selected' : ''}>${esc(x.nama)}</option>`).join('')}</select></span></label>` : ''}
@@ -524,6 +537,8 @@ function mountInfo(c) {
     dispatch('card.save', { id: c.id, [f]: v });
     toast('Tersimpan ✓', 'info');
   });
+  const idoc = document.getElementById('info-doc');
+  if (idoc) idoc.addEventListener('change', () => { const fs = [...idoc.files]; idoc.value = ''; if (fs.length) uploadFiles(c.id, fs, 'Dokumen final'); });
   const mv = document.getElementById('info-move');
   if (mv) mv.addEventListener('change', () => {
     const nb = mv.value;
@@ -545,10 +560,18 @@ function updateInfo(c) {
   const pool = membersOf(c.board_id).filter(m => m.peran !== 'pengamat' && (userById(m.user_id) || {}).peran !== 'pengamat').map(m => m.user_id);
   const cand = [...new Set([...pool, ...ids])].map(userById).filter(Boolean);
   document.getElementById('info-members').innerHTML = cand.map(u => `<button class="mchip ${ids.includes(u.id) ? 'on' : ''}" data-act="card-member" data-uid="${u.id}" ${ed ? '' : 'disabled'}>${avatar(u.id, 'xs')}${esc(u.nama)}${ids.includes(u.id) ? icon('check') : ''}</button>`).join('') || '<p class="muted small">Belum ada anggota di klaster ini.</p>';
-  const bukti = buktiOf(c.id);
+  const all = buktiOf(c.id);
+  const manage = canManageBoard(state.me, c.board_id, D().members);
+  const docs = all.filter(b => isDocName(b.nama)), bukti = all.filter(b => !isDocName(b.nama));
+  const total = docs.reduce((a, b) => a + (Number(b.ukuran) || 0), 0);
+  document.getElementById('doc-n').textContent = docs.length ? `(${docs.length}${total ? ` · ${fmtSize(total)}` : ''})` : '';
+  document.getElementById('info-docs').innerHTML = docs.map(b => { const u = userById(b.user_id); return `<div class="doc-row">
+    <button class="doc-open" data-act="bukti-view" data-bid="${b.id}" aria-label="Buka ${esc(b.nama)}">${docTile(b, false)}<span class="doc-meta"><b>${esc(b.nama)}</b>
+      <span class="muted small">${b.ukuran ? `${fmtSize(b.ukuran)} · ` : ''}${esc(u ? u.nama : '')} · ${b._pending ? 'menunggu sinyal' : fmtTime(b.waktu)}</span></span></button>
+    ${manage ? `<button class="mg-del" data-act="bukti-del" data-bid="${b.id}" aria-label="Hapus ${esc(b.nama)}">${icon('trash')}</button>` : ''}</div>`; }).join('') || '<p class="muted small">Belum ada dokumen final.</p>';
   document.getElementById('media-n').textContent = bukti.length ? `(${bukti.length})` : '';
   document.getElementById('info-media').innerHTML = bukti.map(b => `<div class="mg">
-    <button class="mg-img" data-act="bukti-view" data-bid="${b.id}" aria-label="${docKind(b.nama) ? `Buka ${esc(b.nama)}` : 'Lihat foto'}">${docKind(b.nama) ? docTile(b, false) : `<img data-thumb="${b.id}" alt="">`}</button>
+    <button class="mg-img" data-act="bukti-view" data-bid="${b.id}" aria-label="Lihat foto"><img data-thumb="${b.id}" alt=""></button>
     ${ed ? `<button class="mg-del" data-act="bukti-del" data-bid="${b.id}" aria-label="Hapus foto">${icon('trash')}</button>` : ''}</div>`).join('') || '<p class="muted small">Belum ada foto. Kirim dari layar kegiatan lewat tombol 📷.</p>';
   loadThumbs(app);
   const by = userById(c.dibuat_oleh), ub = userById(c.diubah_oleh);
@@ -858,7 +881,7 @@ const DOC_TYPES = {
 const DOC_MAX = 10 * 1024 * 1024;
 const docKind = name => { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return m && DOC_TYPES[m[1].toLowerCase()] ? m[1].toLowerCase() : null; };
 const docTile = (b, withName = true) => { const k = DOC_TYPES[docKind(b.nama)]; return `<span class="pdf doc" style="--dc:${k.color}">${icon('file')}<b>${k.label}</b>${withName ? `<span>${esc(b.nama)}</span>` : ''}</span>`; };
-const ATTACH_ACCEPT = `image/*,${Object.keys(DOC_TYPES).map(k => `.${k},${DOC_TYPES[k].mime}`).join(',')}`;
+const DOC_ACCEPT = Object.keys(DOC_TYPES).map(k => `.${k},${DOC_TYPES[k].mime}`).join(',');
 
 async function imageToBase64(file, maxDim, quality) {
   let src;
@@ -881,6 +904,10 @@ async function uploadFiles(cardId, list, keterangan) {
     try {
       let full, thumb = '', mime = 'image/jpeg', nama = f.name;
       const kind = docKind(f.name) || Object.keys(DOC_TYPES).find(k => DOC_TYPES[k].mime === f.type);
+      const card = cardById(cardId);
+      if (kind && !(card && canManageBoard(state.me, card.board_id, D().members))) {
+        toast(`${f.name}: dokumen final hanya bisa diunggah admin klaster. Kirim foto saja, atau minta admin klaster mengunggah dokumennya.`, 'error'); continue;
+      }
       if (kind) {
         if (f.size > DOC_MAX) { toast(`${f.name}: ${(f.size / 1048576).toFixed(1)} MB, maksimal 10 MB per berkas. Untuk Word bergambar, simpan sebagai PDF agar lebih kecil.`, 'error'); continue; }
         if (!f.size) { toast(`${f.name}: berkas kosong`, 'error'); continue; }
@@ -894,7 +921,8 @@ async function uploadFiles(cardId, list, keterangan) {
         thumb = await imageToBase64(f, 400, 0.65);
         nama = `${f.name.replace(/\.\w+$/, '')}.jpg`;
       } else { toast(`${f.name}: jenis berkas tidak didukung`, 'error'); continue; }
-      await dispatch('bukti.add', { id: uid('bk'), kartu_id: cardId, nama, keterangan, mime, full, thumb });
+      const ukuran = kind ? f.size : Math.floor(full.replace(/=+$/, '').length * 3 / 4);
+      await dispatch('bukti.add', { id: uid('bk'), kartu_id: cardId, nama, keterangan, mime, full, thumb, ukuran });
       n++;
     } catch { toast(`Gagal memproses ${f.name}`, 'error'); }
   }
@@ -1068,6 +1096,21 @@ VIEWS.rekap = {
         const head = g.bidang !== lastB && g.bidang ? `<div class="upaya-bidang">${esc(g.bidang)}</div>` : ''; lastB = g.bidang;
         return `${head}<div class="li static"><span class="li-body"><span class="li-row"><b class="li-title">${g.no ? esc(g.no) + '. ' : ''}${esc(g.jenis)}</b><span class="li-time strong">${pct(g.selesai, g.total)}%</span></span>
           <span class="li-row"><span class="li-sub">${g.total} keg · ${g.selesai} selesai · ${g.berjalan} berjalan · ${g.tidak} tidak</span></span>${stackBar(g)}</span></div>`; }).join('')}</div>`; })()}
+      ${(() => { // Dokumen final bulan ini — untuk admin, agar ukuran unggahan terpantau
+        const me = state.me;
+        if (!rows.some(({ b }) => canManageBoard(me, b.id, D().members))) return '';
+        const ids = new Set(cards.map(x => x.id));
+        const docs = D().bukti.filter(b => ids.has(b.kartu_id) && isDocName(b.nama));
+        const byB = rows.filter(({ b }) => canManageBoard(me, b.id, D().members)).map(({ b }) => {
+          const list = docs.filter(d => (cardById(d.kartu_id) || {}).board_id === b.id);
+          return { b, n: list.length, size: list.reduce((a, d) => a + (Number(d.ukuran) || 0), 0) };
+        });
+        const tot = byB.reduce((a, x) => a + x.size, 0), n = byB.reduce((a, x) => a + x.n, 0);
+        const unknown = docs.filter(d => !d.ukuran).length;
+        return `${sec('Dokumen final bulan ini', n)}<div class="list">${byB.map(x => `<div class="li static">${boardAv(x.b)}<span class="li-body"><span class="li-row"><b class="li-title">${esc(x.b.nama)}</b><span class="li-time strong">${x.size ? fmtSize(x.size) : '–'}</span></span>
+          <span class="li-row"><span class="li-sub">${x.n} dokumen</span></span></span></div>`).join('')}</div>
+          <p class="hint">Total ${n} dokumen · ${tot ? fmtSize(tot) : '0 KB'} bulan ini${unknown ? ` (${unknown} dokumen lama tanpa catatan ukuran)` : ''}. Penyimpanan Google Drive gratis: 15 GB (dipakai bersama foto).</p>`;
+      })()}
       ${sec('Tidak terlaksana & rencana penyelesaian', tidak.length)}${tidak.length ? tidak.map(c => `<a class="rk-card ${!c.rencana || !c.tgl_target_baru ? 'incomplete' : ''}" href="#/k/${c.id}">
         <b>${esc(c.judul)}</b><span class="muted small">${esc(klasterShort(boardById(c.board_id)))} · ${esc(anggotaIds(c).map(id => (userById(id) || {}).nama).filter(Boolean).join(', ') || c.pj)}</span>
         <span><b>Alasan:</b> ${esc(c.alasan) || '<i>belum diisi</i>'}</span><span><b>Rencana:</b> ${esc(c.rencana) || '<i>belum diisi</i>'}</span>
@@ -1516,7 +1559,8 @@ document.addEventListener('click', e => {
     case 'card-archive': if (c && confirm('Arsipkan kegiatan ini? Kegiatan disembunyikan (data tetap ada di Google Sheet).')) {
       dispatch('card.save', { id: c.id, arsip: 'ya' }); go('#/'); } break;
     case 'bukti-view': viewBukti(a.dataset.bid); break;
-    case 'bukti-del': if (confirm('Hapus foto ini dari kegiatan? (Berkas asli tetap tersimpan di Google Drive.)')) dispatch('bukti.del', { id: a.dataset.bid }); break;
+    case 'bukti-del': { const bk = D().bukti.find(x => x.id === a.dataset.bid); const what = bk && isDocName(bk.nama) ? `dokumen "${bk.nama}"` : 'foto ini';
+      if (confirm(`Hapus ${what} dari kegiatan? (Berkas asli tetap tersimpan di Google Drive.)`)) dispatch('bukti.del', { id: a.dataset.bid }); break; }
     case 'board-new': boardDialog(null); break;
     case 'board-settings': boardDialog(boardById(a.dataset.id)); break;
     case 'user-new': userDialog(null); break;

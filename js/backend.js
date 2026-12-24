@@ -1,6 +1,6 @@
 // Penghubung ke server: Apps Script (nyata) atau backend demo di perangkat.
 import { kv, files } from './idb.js';
-import { boardRole, canEdit, canView, uid, nowIso } from './core.js';
+import { boardRole, canEdit, canView, uid, nowIso, isDocName } from './core.js';
 import { demoSeed } from './demo-seed.js';
 
 export class ApiError extends Error {
@@ -226,16 +226,19 @@ export class DemoBackend {
       if (db.bukti.some(b => b.id === d.id)) return;
       const c = db.cards.find(x => x.id === d.kartu_id);
       if (!c || !canEdit(me, c.board_id, db.members)) E('Tidak punya izin mengunggah bukti', 'denied');
+      if (!/^image\//.test(d.mime || 'image/jpeg') && boardRole(me, c.board_id, db.members) !== 'admin') E('Dokumen final hanya bisa diunggah admin klaster', 'denied');
       const fid = uid('f'), tid = uid('f');
       await files.set(`demo:${fid}`, { mime: d.mime, data: d.full });
       if (d.thumb) await files.set(`demo:${tid}`, { mime: 'image/jpeg', data: d.thumb });
       db.bukti.push({ id: d.id, kartu_id: d.kartu_id, user_id: me.id, file_id: fid, thumb_id: d.thumb ? tid : '',
-        nama: d.nama, keterangan: d.keterangan || '', waktu: nowIso(), arsip: '', diubah: nowIso() });
+        nama: d.nama, keterangan: d.keterangan || '', waktu: nowIso(), arsip: '', diubah: nowIso(),
+        ukuran: String(Math.floor(String(d.full || '').replace(/=+$/, '').length * 3 / 4)) });
     } else if (op.type === 'bukti.del') {
       const b = db.bukti.find(x => x.id === d.id);
       if (!b) return;
       const c = db.cards.find(x => x.id === b.kartu_id);
       if (!c || !canEdit(me, c.board_id, db.members)) E('Tidak punya izin', 'denied');
+      if (isDocName(b.nama) && boardRole(me, c.board_id, db.members) !== 'admin') E('Dokumen final hanya bisa dihapus admin klaster', 'denied');
       b.arsip = 'ya';
       b.diubah = nowIso();
     } else E('Operasi tidak dikenal');

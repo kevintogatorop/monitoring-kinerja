@@ -53,6 +53,9 @@ export function boardRole(me, boardId, members) {
 export const canView = (me, b, members) => !!boardRole(me, b, members);
 export const canEdit = (me, b, members) => ['admin', 'anggota'].includes(boardRole(me, b, members));
 export const canManageBoard = (me, b, members) => boardRole(me, b, members) === 'admin';
+// Dokumen final (PDF/Word/Excel): hanya admin klaster / admin utama yang mengunggah & menghapus.
+export const isDocName = n => /\.(pdf|docx|xlsx)$/i.test(String(n || ''));
+export const fmtSize = b => { b = Number(b) || 0; return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`; };
 
 /* ---------- Penanda perhatian kartu ---------- */
 
@@ -95,7 +98,7 @@ export function applyOp(data, op, me) {
   } else if (op.type === 'bukti.add') {
     if (!data.bukti.some(b => b.id === d.id)) {
       data.bukti.push({ id: d.id, kartu_id: d.kartu_id, user_id: me.id, nama: d.nama, keterangan: d.keterangan || '',
-        waktu: now, file_id: '', thumb_id: '', _pending: true });
+        waktu: now, file_id: '', thumb_id: '', _pending: true, ukuran: String(d.ukuran || '') });
     }
   } else if (op.type === 'bukti.del') {
     data.bukti = data.bukti.filter(b => b.id !== d.id);
