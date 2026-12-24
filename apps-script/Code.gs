@@ -34,6 +34,12 @@ var CARD_FIELDS = ['board_id', 'periode', 'jenis_upaya', 'judul', 'tujuan', 'sas
   'lintas_sektor', 'indikator_output', 'indikator_outcome', 'status', 'progres', 'alasan', 'rencana',
   'tgl_target_baru', 'urutan', 'arsip', 'bidang', 'no_rpk', 'anggaran', 'kode_rpk'];
 var STATUSES = ['belum', 'berjalan', 'selesai', 'tidak'];
+var MAX_FILE_MB = 10;
+var FILE_EXT_ = {
+  'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx'
+};
 var ROLES = ['admin', 'anggota', 'pengamat'];
 
 /* ============================ Entry points ============================ */
@@ -411,10 +417,13 @@ function prepareBukti_(me, d) {
   if (!card) return { defer: true }; // kartunya ikut dibuat di kiriman yang sama: proses setelah kartu tersimpan
   if (!canEdit_(me, card.board_id)) throw err_('Tidak punya izin mengunggah bukti', 'denied');
   if (!d.full) throw err_('Berkas kosong', 'invalid');
-  var folder = periodFolder_(card.periode || 'tanpa-periode');
   var mime = d.mime || 'image/jpeg';
+  var ext = FILE_EXT_[mime];
+  if (!ext) throw err_('Jenis berkas tidak didukung (hanya foto, PDF, Word .docx, Excel .xlsx)', 'invalid');
+  // base64 ≈ 4/3 ukuran asli; batas 10 MB per berkas
+  if (String(d.full).length > Math.ceil(MAX_FILE_MB * 1048576 / 3) * 4 + 8) throw err_('Berkas lebih dari ' + MAX_FILE_MB + ' MB', 'invalid');
+  var folder = periodFolder_(card.periode || 'tanpa-periode');
   var base = safeName_((card.judul || 'kegiatan').slice(0, 40)) + '_' + d.id;
-  var ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : mime === 'application/pdf' ? '.pdf' : '';
   var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.full), mime, base + ext));
   f.setDescription('Bukti kegiatan: ' + card.judul + ' (' + card.periode + ')');
   var thumbId = '';
