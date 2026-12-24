@@ -458,3 +458,18 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .rpk-pos { margin: 8px 0 0; }
 .upaya-bidang { padding: 10px 16px 4px; font-size: .74rem; font-weight: 800; letter-spacing: .06em; color: #00753B; background: #f4f8f5; }
 .upaya-list .li-title { white-space: normal; }
+
+/* ---------- Dokumen (PDF / Word / Excel) ---------- */
+.pdf.doc { color: var(--dc, #b91c1c); text-align: center; }
+.pdf.doc b { font-size: .9rem; }
+.pdf.doc span { color: #374151; font-weight: 600; font-size: .78rem; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.doc-view { display: flex; flex-direction: column; align-items: center; gap: 12px; background: #fff; border-radius: 16px; padding: 22px 18px; max-width: 320px; margin: auto; text-align: center; }
+.doc-view .pdf.doc { height: auto; }
+.doc-view .pdf.doc .ic { width: 48px; height: 48px; }
+.doc-view .btn { width: 100%; justify-content: center; }
+/* lampiran dokumen di percakapan: baris ringkas ala WhatsApp, bukan kotak seukuran foto */
+.media-btn:has(.doc) { aspect-ratio: auto; cursor: pointer; background: rgba(0,0,0,.05); }
+.msg.media .media-btn .pdf.doc { flex-direction: row; justify-content: flex-start; text-align: left; padding: 12px; gap: 10px; height: auto; }
+.msg.media .media-btn .pdf.doc .ic { width: 32px; height: 32px; flex: none; }
+.msg.media .media-btn .pdf.doc b { flex: none; font-size: .8rem; }
+.msg.media .media-btn .pdf.doc span { flex: 1; min-width: 0; }
