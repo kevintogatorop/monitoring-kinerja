@@ -1,10 +1,10 @@
 # Monitoring Kinerja Digital Puskesmas Abung Kunang
 
-_Pemantauan Rencana Pelaksanaan Kegiatan Puskesmas Abung Kunang_
+_Pemantauan Penilaian Kinerja Puskesmas (PKP) Abung Kunang_
 
-Aplikasi kanban sederhana (mirip Trello) untuk memantau progres **Rencana Pelaksanaan Kegiatan (RPK)** Puskesmas:
-papan per klaster, kartu per kegiatan per bulan, status Belum Mulai / Sedang Berjalan / Selesai / Tidak Terlaksana,
-rencana penyelesaian, foto bukti kegiatan, kalender, dan rekap bulanan.
+Aplikasi untuk mengisi dan memantau **Penilaian Kinerja Puskesmas** per klaster: nilai manajemen (0/4/7/10), pencapaian
+pelayanan per bulan, rekapitulasi tribulan/semester/tahunan, lembar verifikasi, serta foto dan dokumen bukti per indikator.
+Perhitungannya sama dengan file Excel Dinas Kesehatan.
 
 - Gratis: Google Sheets + Google Drive + Apps Script + GitHub Pages
 - Bisa dipasang di HP (PWA) dan dipakai offline
@@ -19,6 +19,8 @@ index.html, manifest.webmanifest, sw.js   kerangka aplikasi + offline
 css/app.css                               tampilan
 js/config.js                              pengaturan (URL API, nama aplikasi)
 js/app.js                                 antarmuka
+js/katalog.js                             daftar indikator & pola rumus (dibuat otomatis dari Excel)
+js/hitung.js                              mesin hitung, sama dengan rumus Excel
 js/store.js                               sinkron & antrean offline
 js/backend.js, js/demo-seed.js            penghubung server / mode demo
 js/core.js, js/idb.js                     logika bersama, penyimpanan perangkat

@@ -4,7 +4,7 @@ Aplikasi ini terdiri dari 3 bagian, semuanya gratis:
 
 | Bagian | Tempat | Isi |
 |---|---|---|
-| Database | Google Sheets (akun Google Puskesmas) | Pengguna, papan, kartu kegiatan, catatan |
+| Database | Google Sheets (akun Google Puskesmas) | Pengguna, klaster, isian PKP, verifikasi, catatan |
 | Penyimpanan foto | Google Drive (akun yang sama) | Folder "Monitoring Kinerja - Bukti Kegiatan" (privat) |
 | Aplikasi | GitHub Pages | Halaman web yang bisa dipasang di HP |
 
@@ -76,62 +76,46 @@ Setelah terpasang, aplikasi bisa dibuka tanpa internet (lihat bagian Offline).
 
 ## Langkah 4 — Mulai menggunakan
 
-Tampilan dirancang untuk HP dan mirip WhatsApp. Di bawah ada 4 menu: **Kegiatan · Klaster · Kalender · Rekap**.
-Menu lain (Pengguna, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di pojok kanan atas.
+Aplikasi memantau **Penilaian Kinerja Puskesmas (PKP)** sesuai file Excel Dinas Kesehatan: 105 indikator Klaster 1 dan
+185 indikator Klaster 2–5. Di bawah ada 4 menu: **Klaster · Rekapitulasi · Verifikasi · Petunjuk**.
+Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di kanan atas.
 
 1. Masuk dengan email + PIN admin → **⋮ → Ganti PIN**.
-2. **⋮ → Pengguna** → tombol hijau **+** untuk setiap staf (maksimal 50 aktif). Tombol **Acak** membuat PIN awal;
-   sampaikan email + PIN langsung ke staf.
-3. Menu **Klaster** → buka klaster → ikon **⚙** → tambahkan anggota dan perannya.
-4. **Impor RPK dari Excel** (menu ⋮ → *Impor RPK dari Excel*, atau ⚙ di klaster): pilih file RPK `.xlsx`.
-   - Kolom dikenali dari judul kolom (No, Klaster, Jenis Upaya Kesehatan, Kegiatan, Tujuan, Sasaran, Target, Penanggung Jawab,
-     Waktu Pelaksanaan, Kebutuhan Sumber Daya, Rincian Anggaran, Sumber Anggaran, Lintas Sektor, Indikator Kerja).
-     Lembar "RPK" dipilih otomatis; lembar RUK juga bisa (tanpa kolom Waktu → bulan dipilih manual).
-   - Baris bagian (YANKES / KESMAS / P2) menjadi **Bidang**; sel gabungan dan baris rincian anggaran tambahan
-     (mis. transport + konsumsi) digabung ke kegiatannya. Teks file tidak diubah.
-   - **Klaster per jenis upaya**: diambil dari kolom Klaster bila terisi; bila kosong, aplikasi mengusulkan — periksa sebelum impor.
-   - **Bulan**: satu kartu per kegiatan per bulan sesuai Waktu Pelaksanaan (mis. "Januari-Desember 2026" → 12 kartu).
-   - **Perlu diperiksa**: hitungan rincian anggaran yang tidak cocok, format angka aneh, rincian yang tampak tersalin — hanya
-     peringatan; data tetap diimpor apa adanya. Perbaiki di file Excel lalu impor ulang.
-   - **Impor ulang aman**: file revisi hanya memperbarui isi RPK kartu yang sudah ada; status, progres, foto, catatan,
-     penanggung jawab, dan alasan/rencana yang sudah diisi staf tidak berubah, dan kartu tidak tergandakan.
-   - Kolom PJ di RPK berisi jabatan ("PJ Program", "Pelaksana TU"). Orangnya tetap dipilih di Info kegiatan → Penanggung jawab.
+2. **⋮ → Identitas puskesmas**: isi kecamatan, kabupaten, dan **tipe puskesmas** (Rawat Inap / Non Rawat Inap). Tipe memengaruhi nilai.
+3. **⋮ → Pengguna** → tombol hijau **+** untuk setiap staf (maksimal 50 aktif). Sampaikan email + PIN langsung ke staf.
+4. Menu **Klaster** → buka klaster → ikon pengaturan di kanan atas → tambahkan anggota dan perannya.
+5. Admin klaster mengisi **total sasaran** tiap indikator Klaster 2–5 (saring dengan *Tanpa sasaran*).
 
-### Peran (mengikuti Trello)
+### Peran
 
 | Peran | Bisa apa |
 |---|---|
-| **Admin** | Semua klaster, kelola pengguna, buat/arsipkan klaster dan kegiatan |
-| **Admin klaster** | Kelola anggota klasternya, arsipkan kegiatan, + semua yang bisa dilakukan Anggota |
-| **Anggota** | Tambah kegiatan, ubah status & progres, kirim foto dan catatan di klaster yang ia ikuti |
+| **Admin** | Semua klaster, pengguna, identitas puskesmas |
+| **Admin klaster** | Di klasternya: anggota, sasaran, target, verifikasi, dokumen bukti, + semua yang bisa dilakukan Anggota |
+| **Anggota** | Di klasternya: nilai/pencapaian bulanan, keterangan, foto bukti, catatan |
 | **Pengamat** | Hanya melihat dan menulis catatan (cocok untuk tim monev Dinkes) |
 
-### Cara pakai untuk staf (seperti WhatsApp)
+### Cara mengisi
 
-1. Buka aplikasi → layar **Kegiatan** langsung menampilkan **Tugas saya** bulan ini.
-2. Ketuk sebuah kegiatan → terbuka seperti layar chat:
-   - Ketuk status di atas: **Belum · Berjalan · Selesai · Tidak**. Saat Berjalan, atur progres dengan **−** / **+**.
-   - Ketuk **📷** di bawah untuk memotret bukti (atau **📎** untuk memilih foto dari galeri). Tulisan di kotak
-     ketik ikut menjadi keterangan foto.
-   - Tulis perkembangan atau kendala, lalu ketuk tombol kirim.
-   - Bila **Tidak** terlaksana, aplikasi meminta alasan, rencana penyelesaian, dan tanggal target baru.
-3. Detail RPK (tujuan, sasaran, anggaran, indikator), jadwal, dan penanggung jawab ada di tombol **ⓘ** (Info kegiatan).
-4. Di menu **Klaster**, kegiatan dikelompokkan per status (tab). **Tekan lama** sebuah kegiatan untuk memindahkan statusnya.
-   Di laptop, klaster tampil sebagai kolom kanban yang bisa digeser dengan mouse.
+1. Pilih bulan di kanan atas (mis. **Des 2026 ▾**), lalu buka klaster.
+2. **Klaster 1:** ketuk nilai **0 / 4 / 7 / 10**. Ketuk nama indikator untuk membaca arti tiap nilai. Ketuk nilai yang sama lagi untuk mengosongkan.
+   Nilai tribulan di Excel diambil dari bulan terakhirnya (Maret, Juni, September, Desember), jadi bulan itu harus terisi.
+3. **Klaster 2–5:** ketik pencapaian **bulan itu saja**, bukan akumulasi. Di laptop, **Enter** pindah ke indikator berikutnya.
+4. Foto, dokumen, dan catatan menempel pada indikatornya: ketuk nama indikator → *Catatan dan foto bukti* / *Dokumen bukti*.
+5. Setiap perubahan tercatat (siapa, kapan, dari berapa ke berapa) di catatan indikator.
 
-### Untuk Kepala Puskesmas
+### Rekapitulasi dan Verifikasi
 
-- Layar **Kegiatan** menampilkan **Ringkasan** bulan ini di atas daftar (persen selesai, jumlah per status, yang telat).
-  Kegiatan yang perlu perhatian selalu berada paling atas.
-- Menu **Rekap**: progres per klaster, per petugas, daftar tidak terlaksana beserta rencananya, kegiatan lewat tenggat,
-  dan kegiatan selesai tanpa foto. Bisa **Cetak / PDF** atau **Unduh Excel (CSV)**.
-- Ganti bulan dengan tombol bulan (mis. **Des 2026 ▾**) di bilah atas.
+- **Rekapitulasi** terisi otomatis untuk Tribulan I–IV, Semester I–II, dan Tahunan. Bisa dicetak/PDF atau diunduh (CSV), termasuk semua isian.
+- **Verifikasi**: pilih periode, ketuk baris, isi Analisa, Kesimpulan, Rencana Tindak Lanjut, Target Penyelesaian. Wajib untuk semua baris.
+- Perhitungan **persis sama dengan rumus file Excel Dinkes**, termasuk kejanggalannya. Akibatnya kategori kinerja akhir selalu "Kurang".
+- Pengguna yang hanya punya akses ke satu klaster hanya melihat bagian klasternya; kategori akhir tampil bagi yang punya akses ke semua klaster.
 
 ---
 
 ## Offline
 
-- Data dan foto yang pernah dibuka tersimpan di HP. Staf bisa mengubah status, menulis catatan, dan memotret bukti
+- Data dan foto yang pernah dibuka tersimpan di HP. Staf bisa mengisi nilai, menulis catatan, dan memotret bukti
   tanpa sinyal. Ikon awan di pojok kanan atas berubah dan menampilkan angka perubahan yang menunggu dikirim.
 - Begitu ada sinyal, semua perubahan terkirim otomatis.
 - Pengguna harus **masuk sekali saat online** di setiap HP.
@@ -142,15 +126,29 @@ Menu lain (Pengguna, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di p
 ## Memperbarui aplikasi
 
 - **File aplikasi** (HTML/JS/CSS): unggah file baru ke GitHub, lalu **naikkan `VERSION`** di `sw.js`
-  (misalnya `rpk-v1` → `rpk-v2`) supaya HP mengambil versi baru.
+  (misalnya `pkp-v14` → `pkp-v15`) supaya HP mengambil versi baru.
 - **Code.gs:** tempel kode baru di Apps Script → **Terapkan → Kelola deployment** → ikon pensil → Versi: **Versi baru**
   → **Terapkan**. URL `/exec` tetap sama, tidak perlu mengubah `config.js`.
+
+## Beralih dari versi RPK ke PKP (sekali saja)
+
+1. Tempel **Code.gs** baru di Apps Script lalu Deploy versi baru (cara di atas). Tab `Indikator`, `Verifikasi`, `Profil` dibuat otomatis.
+2. Buka alamat `/exec` di browser: harus tertulis `"versi":"pkp1"`.
+3. Unggah file aplikasi ke GitHub; hapus `js/xlsx.js` dan `js/rpk-import.js` di sana.
+4. Untuk menghapus data RPK lama: di editor Apps Script pilih fungsi **`hapusDataRPK`** → **Jalankan**. Jumlah yang dihapus tampil di log.
+   Fungsi ini menghapus tab Kartu serta catatan dan bukti RPK. Berkasnya masuk Sampah Drive dan hilang permanen setelah 30 hari.
+
+## Indikator atau target berubah (file PKP baru dari Dinkes)
+
+- Target per indikator bisa diubah admin klaster di layar indikator, kecuali yang angkanya tertulis di dalam rumus Excel.
+- Bila daftar indikator berubah: jalankan `python tools/buat-katalog.py "<file>.xlsx" rpk-kanban/js/katalog.js` (butuh `openpyxl`).
+  Id isian memakai nomor baris Excel, jadi bila susunan baris berubah, isian lama harus dipetakan ulang dulu.
 
 ## Cadangan data
 
 - Google Sheet: **File → Buat salinan** secara berkala (misalnya tiap akhir bulan).
-- Foto: folder **"Monitoring Kinerja - Bukti Kegiatan"** di Drive, tersusun per bulan (`2026-12`, dst.).
-- Kartu dan foto yang "dihapus/diarsipkan" di aplikasi hanya disembunyikan; datanya tetap ada di Sheet/Drive.
+- Foto: folder **"Monitoring Kinerja - Bukti Kegiatan"** di Drive, tersusun per klaster (`PKP 2026 - Klaster 2`, dst.).
+- Foto dan dokumen yang dihapus di aplikasi hanya disembunyikan; datanya tetap ada di Sheet/Drive.
 
 ## Batasan prototipe
 
@@ -159,6 +157,6 @@ Menu lain (Pengguna, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di p
 - Semua permintaan dijalankan atas nama akun Google pemilik skrip; Apps Script membatasi ±30 permintaan bersamaan,
   cukup untuk 50 pengguna.
 - Foto diperkecil otomatis (maks. 1280 px, ±180 KB) sebelum diunggah agar hemat kuota.
-- **Dokumen final** (PDF, Word .docx, Excel .xlsx) hanya diunggah dan dihapus oleh **admin klaster / admin utama**: Info kegiatan → *Dokumen final* → **Unggah dokumen final**, atau 📎 → *Dokumen final*. Anggota tetap bisa mengirim foto bukti. Ukuran setiap dokumen tercatat; total per klaster terlihat di **Rekap → Dokumen final bulan ini**.
+- **Dokumen bukti** (PDF, Word .docx, Excel .xlsx) hanya diunggah dan dihapus oleh **admin klaster / admin utama**. Anggota tetap bisa mengirim foto.
 - Dokumen PDF, Word (.docx), dan Excel (.xlsx): maksimal **10 MB per berkas** (disarankan < 5 MB). Format lama .doc/.xls tidak diterima — simpan ulang sebagai .docx/.xlsx atau PDF. Word yang berisi banyak gambar sebaiknya disimpan sebagai PDF.
-- Jika dua orang mengubah kolom yang sama pada kartu yang sama saat offline, perubahan yang terkirim terakhir yang dipakai.
+- Jika dua orang mengubah bulan yang sama pada indikator yang sama saat offline, perubahan yang terkirim terakhir yang dipakai.

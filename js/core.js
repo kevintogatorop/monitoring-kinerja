@@ -1,28 +1,6 @@
-// Logika bersama: status, izin, dan penerapan operasi ke data lokal.
-
-export const STATUSES = [
-  { key: 'belum', label: 'Belum Mulai', short: 'Belum', color: '#6b7280', icon: 'clock' },
-  { key: 'berjalan', label: 'Sedang Berjalan', short: 'Berjalan', color: '#d97706', icon: 'play' },
-  { key: 'selesai', label: 'Selesai', short: 'Selesai', color: '#009B3F', icon: 'check' },
-  { key: 'tidak', label: 'Tidak Terlaksana', short: 'Tidak', color: '#dc2626', icon: 'x' },
-];
-export const STATUS = Object.fromEntries(STATUSES.map(s => [s.key, s]));
+// Logika bersama: izin dan penerapan operasi ke data lokal.
 
 export const ROLE_LABEL = { admin: 'Admin', anggota: 'Anggota', pengamat: 'Pengamat' };
-
-export const RPK_FIELDS = [
-  ['tujuan', 'Tujuan Kegiatan'],
-  ['sasaran', 'Sasaran'],
-  ['target', 'Target'],
-  ['pj', 'Penanggung Jawab (sesuai RPK)'],
-  ['waktu', 'Waktu Pelaksanaan'],
-  ['kebutuhan_sd', 'Kebutuhan Sumber Daya'],
-  ['rincian_anggaran', 'Rincian Anggaran'],
-  ['sumber_anggaran', 'Sumber Anggaran'],
-  ['lintas_sektor', 'Lintas Sektor'],
-  ['indikator_output', 'Indikator Kerja'],
-  ['indikator_outcome', 'Indikator Kerja (kolom 2)'],
-];
 
 export const BOARD_COLORS = ['#00753B', '#db2777', '#0e7490', '#ea580c', '#7c3aed', '#2563eb', '#ca8a04', '#475569'];
 
@@ -37,7 +15,6 @@ export function todayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-export function thisPeriod() { return todayStr().slice(0, 7); }
 
 /* ---------- Izin (meniru peran Trello) ---------- */
 
@@ -50,47 +27,47 @@ export function boardRole(me, boardId, members) {
   if (me.peran === 'pengamat') return 'pengamat';
   return m.peran;
 }
-export const canView = (me, b, members) => !!boardRole(me, b, members);
-export const canEdit = (me, b, members) => ['admin', 'anggota'].includes(boardRole(me, b, members));
 export const canManageBoard = (me, b, members) => boardRole(me, b, members) === 'admin';
+
+/** Nomor klaster sebuah papan: dari namanya ("Klaster 2 - ..."), cadangannya kolom urutan. Sama dengan klasterPapan_ di Code.gs. */
+export function klasterPapan(b) {
+  const m = /klaster\s*([1-5])(?!\d)/i.exec(b.nama || '');
+  return Number(m ? m[1] : b.urutan || 0);
+}
+export const papanKlaster = (k, boards) => boards.find(b => b.arsip !== 'ya' && klasterPapan(b) === Number(k));
+export function peranKlaster(me, k, boards, members) {
+  if (me && me.peran === 'admin') return 'admin';
+  const b = papanKlaster(k, boards);
+  return b ? boardRole(me, b.id, members) : null;
+}
+/** Klaster dari id indikator 'p_2026_1_013' atau id verifikasi 'v_2026_t1_1.10'. */
+export const klasterDariId = id => { const m = /^p_20\d{2}_([1-5])_\d{3}$/.exec(id || '') || /^v_20\d{2}_\w{2}_([1-5])/.exec(id || ''); return m ? Number(m[1]) : null; };
+
 // Dokumen final (PDF/Word/Excel): hanya admin klaster / admin utama yang mengunggah & menghapus.
 export const isDocName = n => /\.(pdf|docx|xlsx)$/i.test(String(n || ''));
 export const fmtSize = b => { b = Number(b) || 0; return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`; };
-
-/* ---------- Penanda perhatian kartu ---------- */
-
-export function cardFlags(card, buktiCount) {
-  const flags = [];
-  const today = todayStr();
-  const due = card.status === 'tidak' ? card.tgl_target_baru : card.tgl_target;
-  if (card.status !== 'selesai' && due && due < today) flags.push({ key: 'telat', label: 'Lewat tenggat' });
-  if (card.status === 'tidak' && (!card.alasan || !card.rencana || !card.tgl_target_baru)) {
-    flags.push({ key: 'rencana', label: 'Rencana penyelesaian belum lengkap' });
-  }
-  if (card.status === 'selesai' && !buktiCount) flags.push({ key: 'bukti', label: 'Belum ada bukti' });
-  return flags;
-}
 
 /* ---------- Terapkan operasi ke data lokal (optimistis) ---------- */
 
 export function applyOp(data, op, me) {
   const d = op.data || {};
   const now = nowIso();
-  if (op.type === 'card.save') {
-    let c = data.cards.find(x => x.id === d.id);
-    if (!c) {
-      c = { id: d.id, status: 'belum', progres: '0', dibuat_oleh: me.id, dibuat: now, arsip: '' };
-      data.cards.push(c);
-    }
-    for (const [k, v] of Object.entries(d)) {
-      if (k.startsWith('_') || k === 'id') continue;
-      c[k] = v === null || v === undefined ? '' : String(v);
-    }
-    c.diubah = now; c.diubah_oleh = me.id;
+  const simpan = list => {
+    let row = list.find(x => x.id === d.id);
+    if (!row) list.push(row = { id: d.id });
+    for (const [k, v] of Object.entries(d.f || {})) row[k] = v === null || v === undefined ? '' : String(v);
+    row.diubah = now; row.diubah_oleh = me.id;
+    return row;
+  };
+  if (op.type === 'ind.save') {
+    simpan(data.indikator);
     if (d._log && !data.notes.some(n => n.id === d._log.id)) {
-      data.notes.push({ id: d._log.id, kartu_id: c.id, user_id: me.id, tipe: 'aktivitas', isi: d._log.isi, waktu: now });
+      data.notes.push({ id: d._log.id, kartu_id: d.id, user_id: me.id, tipe: 'aktivitas', isi: d._log.isi, waktu: now });
     }
-    if (c.arsip === 'ya') data.cards = data.cards.filter(x => x.id !== c.id);
+  } else if (op.type === 'verif.save') {
+    simpan(data.verifikasi).klaster = String(klasterDariId(d.id));
+  } else if (op.type === 'profil.save') {
+    simpan(data.profil);
   } else if (op.type === 'note.add') {
     if (!data.notes.some(n => n.id === d.id)) {
       data.notes.push({ id: d.id, kartu_id: d.kartu_id, user_id: me.id, tipe: 'komentar', isi: d.isi, waktu: now });
@@ -110,11 +87,6 @@ export function applyOp(data, op, me) {
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-export function fmtPeriod(p) {
-  if (!p) return 'Semua bulan';
-  const [y, m] = p.split('-');
-  return `${BULAN[Number(m) - 1]} ${y}`;
-}
 export function fmtDate(s, long) {
   if (!s) return '';
   const [y, m, d] = s.slice(0, 10).split('-').map(Number);

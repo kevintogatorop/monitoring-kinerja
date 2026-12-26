@@ -9,6 +9,7 @@ let syncTimer = null;
 let server = null; // salinan terakhir dari server
 let lastFull = 0;   // kapan terakhir mengunduh data penuh
 let needFull = false;
+export const FITUR = 'pkp1'; // versi data server yang dipahami aplikasi ini
 const FULL_EVERY = 6 * 3600e3; // unduh penuh sesekali sebagai pengaman
 
 export const state = {
@@ -31,7 +32,7 @@ export async function init() {
   state.backend = url ? new RemoteBackend(url) : new DemoBackend();
   const session = await kv.get('session');
   server = await kv.get('snapshot');
-  if (server) normalizeCards(server.cards);
+  if (server && !server.indikator) await tinggalkanRpk();
   state.lastSync = await kv.get('lastSync');
   lastFull = (await kv.get('lastFull')) || 0;
   if (session && server) {
@@ -56,20 +57,19 @@ async function rebuild() {
   emit();
 }
 
-// Server lama (sebelum rpk3) membaca bulan "2026-12" dari Sheet sebagai "2026-12-01": kembalikan ke yyyy-MM.
-function normalizeCards(cards) {
-  for (const c of cards || []) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(c.periode || '');
-    if (!m) continue;
-    let y = +m[1], mo = +m[2];
-    if (+m[3] >= 28) { mo++; if (mo > 12) { mo = 1; y++; } } // tgl 1 bergeser ke akhir bulan sebelumnya karena zona waktu
-    c.periode = `${y}-${String(mo).padStart(2, '0')}`;
-  }
+// Salinan di HP masih versi RPK: pertahankan akun & klaster, buang kegiatan, antrean, dan foto RPK.
+async function tinggalkanRpk() {
+  server = kosongkan(server);
+  for (const op of await outbox.all()) await outbox.del(op.seq);
+  await Promise.all([files.delPrefix('cache:'), files.delPrefix('pending:')]);
+  await kv.set('snapshot', server);
 }
+const kosongkan = d => ({ users: d.users || [], boards: d.boards || [], members: d.members || [], serverTime: d.serverTime, fitur: d.fitur || '',
+  indikator: [], verifikasi: [], profil: [], notes: [], bukti: [] });
 
 // Gabungkan jawaban server. Jawaban "delta" hanya berisi baris yang berubah.
 async function saveServer(res) {
-  const d = res.data;
+  const d = res.data.fitur === FITUR ? res.data : kosongkan(res.data); // server belum diperbarui: aplikasi hanya menampilkan pemberitahuan
   if (d.delta && server) {
     const prevBoards = server.boards.map(b => b.id).sort().join();
     const merge = (list, rows, drop) => {
@@ -81,18 +81,17 @@ async function saveServer(res) {
     server.users = d.users;
     server.boards = d.boards;
     server.members = d.members;
-    server.cards = merge(server.cards, d.cards, r => r._hapus === 'ya' || r.arsip === 'ya').filter(c => boardIds.has(c.board_id));
-    const cardIds = new Set(server.cards.map(c => c.id));
-    server.notes = merge(server.notes, d.notes, () => false).filter(n => cardIds.has(n.kartu_id));
-    server.bukti = merge(server.bukti, d.bukti, r => r.arsip === 'ya').filter(b => cardIds.has(b.kartu_id));
+    server.indikator = merge(server.indikator, d.indikator, () => false);
+    server.verifikasi = merge(server.verifikasi, d.verifikasi, () => false);
+    server.profil = d.profil;
+    server.notes = merge(server.notes, d.notes, () => false);
+    server.bukti = merge(server.bukti, d.bukti, r => r.arsip === 'ya');
     server.serverTime = d.serverTime;
     server.fitur = d.fitur || '';
-    normalizeCards(server.cards);
     // akses ke papan berubah (mis. baru ditambahkan ke papan): perlu unduh penuh
     if (d.boards.map(b => b.id).sort().join() !== prevBoards) needFull = true;
   } else {
     server = d;
-    normalizeCards(server.cards);
     lastFull = Date.now();
     needFull = false;
     await kv.set('lastFull', lastFull);
@@ -126,7 +125,7 @@ export async function logout() {
   emit();
 }
 
-/** Catat perubahan kartu/catatan/bukti. Bekerja juga saat offline. */
+/** Catat perubahan isian/catatan/bukti. Bekerja juga saat offline. */
 export async function dispatch(type, data) {
   const op = { opId: uid('op'), type, data, t: nowIso() };
   if (type === 'bukti.add' && data.thumb) {
@@ -138,18 +137,6 @@ export async function dispatch(type, data) {
   await outbox.add(op);
   applyOp(state.data, op, state.me);
   state.pending++;
-  emit();
-  clearTimeout(syncTimer);
-  syncTimer = setTimeout(sync, 1200);
-}
-
-/** Banyak perubahan kartu sekaligus (impor RPK): satu transaksi, satu kali gambar ulang. */
-export async function dispatchMany(list) {
-  if (!list.length) return;
-  const ops = list.map(([type, data]) => ({ opId: uid('op'), type, data, t: nowIso() }));
-  await outbox.addMany(ops);
-  ops.forEach(op => applyOp(state.data, op, state.me));
-  state.pending += ops.length;
   emit();
   clearTimeout(syncTimer);
   syncTimer = setTimeout(sync, 1200);
@@ -185,7 +172,7 @@ async function doSync() {
     for (let i = 0; i < light.length; i += 25) batches.push(light.slice(i, i + 25));
     heavy.forEach(o => batches.push([o])); // foto dikirim satu per satu
     let res = null;
-    const since = () => (!needFull && server && server.serverTime && server.fitur === 'rpk3' && Date.now() - lastFull < FULL_EVERY) ? server.serverTime : undefined;
+    const since = () => (!needFull && server && server.serverTime && server.fitur === FITUR && Date.now() - lastFull < FULL_EVERY) ? server.serverTime : undefined;
     for (const batch of batches) {
       res = await state.backend.call('sync', { since: since(), ops: batch.map(({ opId, type, data }) => ({ opId, type, data })) }, state.token);
       for (const r of res.results) {

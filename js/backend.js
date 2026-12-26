@@ -1,6 +1,7 @@
 // Penghubung ke server: Apps Script (nyata) atau backend demo di perangkat.
 import { kv, files } from './idb.js';
-import { boardRole, canEdit, canView, uid, nowIso, isDocName } from './core.js';
+import { boardRole, peranKlaster, klasterDariId, uid, nowIso, isDocName } from './core.js';
+import { indikatorDari } from './hitung.js';
 import { demoSeed } from './demo-seed.js';
 
 export class ApiError extends Error {
@@ -37,15 +38,12 @@ export class RemoteBackend {
 
 /* ===================== Backend demo (tanpa server) ===================== */
 
-const DEMO_KEY = 'demo-db';
+const DEMO_KEY = 'demo-db-pkp1';
 
 async function sha(s) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-
-// sama dengan Code.gs: impor ulang tidak menyentuh isian staf
-const IMPOR_KEEP = ['board_id', 'periode', 'status', 'progres', 'urutan', 'arsip', 'anggota', 'tgl_mulai', 'tgl_target', 'alasan', 'rencana', 'tgl_target_baru'];
 
 export class DemoBackend {
   constructor() { this.demo = true; }
@@ -69,28 +67,28 @@ export class DemoBackend {
   }
   // Sama dengan dataFor_ di Code.gs: tanpa `since` = semua data, dengan `since` = hanya yang berubah.
   dataFor(db, me, since) {
-    const boards = db.boards.filter(b => b.arsip !== 'ya' && canView(me, b.id, db.members));
+    const boards = db.boards.filter(b => b.arsip !== 'ya' && boardRole(me, b.id, db.members));
     const ids = new Set(boards.map(b => b.id));
-    const visible = new Set(db.cards.filter(c => ids.has(c.board_id) && c.arsip !== 'ya').map(c => c.id));
+    const lihat = id => { const k = klasterDariId(id); return !!k && !!peranKlaster(me, k, db.boards, db.members); };
     const res = {
       users: db.users.map(u => this.pub(u, me.peran === 'admin')),
       boards,
       members: db.members.filter(m => ids.has(m.board_id)),
       serverTime: this.reqTime || nowIso(),
-      fitur: 'rpk3',
+      fitur: 'pkp1',
       delta: false,
     };
-    if (!since) {
-      res.cards = db.cards.filter(c => visible.has(c.id));
-      res.notes = db.notes.filter(n => visible.has(n.kartu_id));
-      res.bukti = db.bukti.filter(b => visible.has(b.kartu_id) && b.arsip !== 'ya');
-    } else {
+    let baru = () => true;
+    if (since) {
       const s = new Date(new Date(since).getTime() - 120000).toISOString();
       res.delta = true;
-      res.cards = db.cards.filter(c => (c.diubah || c.dibuat) > s).map(c => (visible.has(c.id) ? c : { id: c.id, _hapus: 'ya' }));
-      res.notes = db.notes.filter(n => n.waktu > s && visible.has(n.kartu_id));
-      res.bukti = db.bukti.filter(b => (b.diubah || b.waktu) > s && visible.has(b.kartu_id));
+      baru = r => (r.diubah || r.waktu) > s;
     }
+    res.indikator = db.indikator.filter(r => lihat(r.id) && baru(r));
+    res.verifikasi = db.verifikasi.filter(r => lihat(r.id) && baru(r));
+    res.profil = db.profil;
+    res.notes = db.notes.filter(n => lihat(n.kartu_id) && baru(n));
+    res.bukti = db.bukti.filter(b => lihat(b.kartu_id) && baru(b) && (since || b.arsip !== 'ya'));
     return structuredClone(res);
   }
   async auth(db, token) {
@@ -197,36 +195,47 @@ export class DemoBackend {
     }
   }
 
+  // Aturan izin & pemeriksaan sama dengan Code.gs.
   async applyOp(db, me, op) {
     const d = op.data || {};
     const E = (m, c = 'invalid') => { throw new ApiError(m, c); };
-    if (op.type === 'card.save') {
-      let c = db.cards.find(x => x.id === d.id);
-      const existed = !!c;
-      if (c) {
-        if (!canEdit(me, c.board_id, db.members)) E('Tidak punya izin mengubah kartu ini', 'denied');
-        if (d.board_id && d.board_id !== c.board_id && !canEdit(me, d.board_id, db.members)) E('Tidak punya izin di papan tujuan', 'denied');
-      } else {
-        if (!canEdit(me, d.board_id, db.members)) E('Tidak punya izin menambah kartu', 'denied');
-        c = { id: d.id, status: 'belum', progres: '0', dibuat_oleh: me.id, dibuat: nowIso(), arsip: '' };
-        db.cards.push(c);
+    const peran = id => peranKlaster(me, klasterDariId(id), db.boards, db.members);
+    const isi = p => p === 'admin' || p === 'anggota';
+    const simpan = (list, f) => {
+      let row = list.find(x => x.id === d.id);
+      if (!row) list.push(row = { id: d.id });
+      for (const [k, v] of Object.entries(f)) row[k] = String(v ?? '');
+      row.diubah = nowIso(); row.diubah_oleh = me.id;
+      return row;
+    };
+    if (op.type === 'ind.save') {
+      const x = indikatorDari(d.id) || E('Indikator tidak ditemukan');
+      const p = peran(d.id);
+      if (!isi(p)) E('Tidak punya izin mengisi klaster ini', 'denied');
+      for (const [k, v] of Object.entries(d.f || {})) {
+        if (k === 'keterangan') continue;
+        if (!/^(sasaran|target|b([1-9]|1[0-2]))$/.test(k)) E(`Kolom tidak dikenal: ${k}`);
+        if ((k === 'sasaran' || k === 'target') && p !== 'admin') E('Sasaran dan target hanya diisi admin klaster', 'denied');
+        if (x.it.s === 1 ? !['', '0', '4', '7', '10'].includes(String(v)) : v !== '' && !/^\d{1,9}(\.\d{1,6})?$/.test(v)) E('Isian tidak sah');
       }
-      const keep = existed && d._impor ? IMPOR_KEEP : [];
-      for (const [k, v] of Object.entries(d)) if (!k.startsWith('_') && k !== 'id' && !keep.includes(k)) c[k] = String(v ?? '');
-      c.diubah = nowIso(); c.diubah_oleh = me.id;
+      simpan(db.indikator, d.f);
       if (d._log && !db.notes.some(n => n.id === d._log.id)) {
-        db.notes.push({ id: d._log.id, kartu_id: c.id, user_id: me.id, tipe: 'aktivitas', isi: d._log.isi, waktu: nowIso() });
+        db.notes.push({ id: d._log.id, kartu_id: d.id, user_id: me.id, tipe: 'aktivitas', isi: d._log.isi, waktu: nowIso() });
       }
+    } else if (op.type === 'verif.save') {
+      if (peran(d.id) !== 'admin') E('Verifikasi hanya diisi admin klaster', 'denied');
+      simpan(db.verifikasi, d.f);
+    } else if (op.type === 'profil.save') {
+      if (me.peran !== 'admin') E('Identitas puskesmas hanya diubah admin utama', 'denied');
+      simpan(db.profil, d.f);
     } else if (op.type === 'note.add') {
       if (db.notes.some(n => n.id === d.id)) return;
-      const c = db.cards.find(x => x.id === d.kartu_id);
-      if (!c || !canView(me, c.board_id, db.members)) E('Tidak punya izin', 'denied');
+      if (!peran(d.kartu_id)) E('Tidak punya izin', 'denied');
       db.notes.push({ id: d.id, kartu_id: d.kartu_id, user_id: me.id, tipe: 'komentar', isi: d.isi, waktu: nowIso() });
     } else if (op.type === 'bukti.add') {
       if (db.bukti.some(b => b.id === d.id)) return;
-      const c = db.cards.find(x => x.id === d.kartu_id);
-      if (!c || !canEdit(me, c.board_id, db.members)) E('Tidak punya izin mengunggah bukti', 'denied');
-      if (!/^image\//.test(d.mime || 'image/jpeg') && boardRole(me, c.board_id, db.members) !== 'admin') E('Dokumen final hanya bisa diunggah admin klaster', 'denied');
+      if (!isi(peran(d.kartu_id))) E('Tidak punya izin mengunggah bukti', 'denied');
+      if (!/^image\//.test(d.mime || 'image/jpeg') && peran(d.kartu_id) !== 'admin') E('Dokumen final hanya bisa diunggah admin klaster', 'denied');
       const fid = uid('f'), tid = uid('f');
       await files.set(`demo:${fid}`, { mime: d.mime, data: d.full });
       if (d.thumb) await files.set(`demo:${tid}`, { mime: 'image/jpeg', data: d.thumb });
@@ -236,9 +245,8 @@ export class DemoBackend {
     } else if (op.type === 'bukti.del') {
       const b = db.bukti.find(x => x.id === d.id);
       if (!b) return;
-      const c = db.cards.find(x => x.id === b.kartu_id);
-      if (!c || !canEdit(me, c.board_id, db.members)) E('Tidak punya izin', 'denied');
-      if (isDocName(b.nama) && boardRole(me, c.board_id, db.members) !== 'admin') E('Dokumen final hanya bisa dihapus admin klaster', 'denied');
+      if (!isi(peran(b.kartu_id))) E('Tidak punya izin', 'denied');
+      if (isDocName(b.nama) && peran(b.kartu_id) !== 'admin') E('Dokumen final hanya bisa dihapus admin klaster', 'denied');
       b.arsip = 'ya';
       b.diubah = nowIso();
     } else E('Operasi tidak dikenal');
