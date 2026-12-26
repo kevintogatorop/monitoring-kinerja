@@ -76,14 +76,14 @@ Setelah terpasang, aplikasi bisa dibuka tanpa internet (lihat bagian Offline).
 
 ## Langkah 4 — Mulai menggunakan
 
-Aplikasi memantau **Penilaian Kinerja Puskesmas (PKP)** sesuai file Excel Dinas Kesehatan: 105 indikator Klaster 1 dan
-185 indikator Klaster 2–5. Di bawah ada 4 menu: **Klaster · Rekapitulasi · Verifikasi · Petunjuk**.
-Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada di tombol **⋮** di kanan atas.
+Fitur utama adalah **papan kerja** seperti Trello: setiap klaster punya kegiatan dengan penanggung jawab, tenggat, dan status.
+Hasilnya diukur dengan **Penilaian Kinerja Puskesmas (PKP)** sesuai file Excel Dinas Kesehatan (105 indikator Klaster 1,
+185 indikator Klaster 2–5). Di bawah ada 4 tab seperti WhatsApp: **Tugas · Papan · Kinerja · Saya**.
 
-1. Masuk dengan email + PIN admin → **⋮ → Ganti PIN**.
-2. **⋮ → Identitas puskesmas**: isi kecamatan, kabupaten, dan **tipe puskesmas** (Rawat Inap / Non Rawat Inap). Tipe memengaruhi nilai.
-3. **⋮ → Pengguna** → tombol hijau **+** untuk setiap staf (maksimal 50 aktif). Sampaikan email + PIN langsung ke staf.
-4. Menu **Klaster** → buka klaster → ikon pengaturan di kanan atas → tambahkan anggota dan perannya.
+1. Masuk dengan email + PIN admin → **Saya → Ganti PIN**.
+2. **Saya → Identitas puskesmas**: isi kecamatan, kabupaten, dan **tipe puskesmas** (Rawat Inap / Non Rawat Inap). Tipe memengaruhi nilai PKP.
+3. **Saya → Pengguna** → tombol hijau **+** untuk setiap staf (maksimal 50 aktif). Sampaikan email + PIN langsung ke staf.
+4. Tab **Papan** → buka klaster → ikon pengaturan di kanan atas → tambahkan anggota dan perannya (Admin klaster = koordinator).
 5. Admin klaster mengisi **total sasaran** tiap indikator Klaster 2–5 (saring dengan *Tanpa sasaran*).
 
 ### Peran
@@ -95,7 +95,42 @@ Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada d
 | **Anggota** | Di klasternya: nilai/pencapaian bulanan, keterangan, foto bukti, catatan |
 | **Pengamat** | Hanya melihat dan menulis catatan (cocok untuk tim monev Dinkes) |
 
-### Cara mengisi
+### Papan kerja (seperti WhatsApp)
+
+Setiap kegiatan punya satu ruang chat: laporan, foto, dan perubahan status tersusun seperti pesan. Statusnya:
+**Rencana → Dikerjakan → Perlu Diperiksa → Selesai**. Status diubah dengan satu tombol besar, sesuai peran.
+
+| Siapa | Yang dilakukan |
+|---|---|
+| **Pelaksana (penanggung jawab)** | Buka aplikasi → tab **Tugas** → ketuk kegiatan → **Mulai kerjakan** → kirim laporan/foto → **Lapor selesai** (wajib minimal 1 foto atau dokumen). Bila dikembalikan, perbaiki lalu **Lapor ulang**. |
+| **Koordinator klaster** | Tab **Tugas** → *Perlu diperiksa* → ketuk kegiatan → **Setujui** atau **Kembalikan** (wajib menulis alasan). Buat kegiatan dengan tombol hijau **+**: judul, penanggung jawab, tenggat. Di laptop, kartu bisa digeser antar kolom; di HP, tekan lama kartu. |
+| **Kepala Puskesmas** | Tab pertama **Beranda**: 5 ubin klaster (merah/kuning/hijau) dengan nilai PKP periode berjalan, persen kegiatan selesai, jumlah terlambat dan macet. Di bawahnya *Menunggu persetujuan*, *Terlambat*, dan *Beban kerja penanggung jawab*. Ketuk ubin untuk melihat masalah satu klaster; ketuk nama orang untuk melihat semua kegiatannya. Memberi arahan lewat **Beri arahan** di kegiatan atau **Arahan klaster** di halaman klaster. |
+| **Pengamat** | Melihat papan dan menulis catatan. |
+
+### Arahan dan pengingat
+- **Arahan untuk satu kegiatan:** koordinator/Kapus membuka kegiatan → **Beri arahan** → tulis → Kirim. Arahan disematkan di atas kegiatan.
+  Penanggung jawab melihat bulatan hijau bergambar paku di daftar Tugas, membuka kegiatan, lalu menekan **Siap, dimengerti**.
+  Pemberi arahan melihat "Dibaca <nama> · jam" atau "Belum dibaca penanggung jawab".
+- **Arahan untuk seluruh klaster:** Kapus (Beranda → ubin klaster → **Arahan klaster**) atau koordinator (Papan klaster → ikon paku di atas).
+  Arahan tampil paling atas di Tugas setiap anggota dan koordinator klaster sampai mereka menekan **Siap, dimengerti**.
+  Pengirim melihat "Dibaca 5 dari 7" beserta nama yang belum membaca, dan bisa **Bagikan ke grup WhatsApp**.
+- **Bulatan hijau berangka** = jumlah pesan, foto, atau perubahan baru dari orang lain sejak kegiatan itu terakhir dibuka (dicatat di HP masing-masing).
+  Kegiatan dengan arahan atau kabar baru naik ke atas daftar Tugas. Angka yang sama tampil di tab pertama dan, bila HP mendukung, di ikon aplikasi.
+- **Pengingat tenggat:** bilah di atas Tugas menyebut tugas yang lewat tenggat dan yang bertenggat 3 hari lagi atau kurang.
+  Koordinator/Kapus bisa menekan **Ingatkan lewat WhatsApp** di kegiatan: WhatsApp terbuka dengan pesan pengingat dan tautan ke kegiatan itu, tinggal pilih orangnya.
+- Aplikasi tidak mengirim notifikasi saat tertutup (butuh layanan berbayar/server tambahan). Pengingat muncul saat aplikasi dibuka, dan lewat WhatsApp.
+
+- **Terlambat** = tenggat lewat dan belum selesai. **Macet** = sedang dikerjakan/diperiksa tetapi 14 hari tanpa kabar.
+- Ubin **merah** = PKP Kurang, atau ≥3 kegiatan terlambat, atau ≥30% kegiatan aktif terlambat/macet. **Kuning** = PKP Cukup atau ada yang terlambat/macet. Aturannya di `js/inti/pantau.js`.
+- **Kegiatan ↔ indikator PKP:** saat membuat/mengubah kegiatan, koordinator mencentang indikator PKP yang didukungnya (maks 10).
+  Kartu kegiatan lalu menampilkan nilai indikator itu; halaman indikator menampilkan *Kegiatan yang mendukung indikator ini* dan
+  tombol **Buat kegiatan untuk indikator ini**. Di Beranda Kapus, ubin klaster menampilkan *Indikator Kurang tanpa kegiatan*.
+- **Impor RPK dari Excel:** tab **Papan** → **Impor RPK dari Excel** (koordinator). Satu kegiatan RPK menjadi satu kartu per bulan
+  pelaksanaan dengan tenggat akhir bulan. Impor ulang file yang sudah dibetulkan aman: hanya isian RPK yang diperbarui, status/PJ/tenggat/foto tidak berubah.
+- Kegiatan dari RPK lama tampil di papan sesuai bulannya. Kegiatan tanpa penanggung jawab tidak masuk daftar tugas siapa pun;
+  koordinator memberinya PJ lewat *rincian kegiatan → Ubah kegiatan* (saring dengan *Tanpa PJ* di papan).
+
+### Mengisi PKP (tab Kinerja)
 
 1. Pilih bulan di kanan atas (mis. **Des 2026 ▾**), lalu buka klaster.
 2. **Klaster 1:** ketuk nilai **0 / 4 / 7 / 10**. Ketuk nama indikator untuk membaca arti tiap nilai. Ketuk nilai yang sama lagi untuk mengosongkan.
@@ -135,13 +170,18 @@ Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada d
 1. Tempel **Code.gs** baru di Apps Script lalu Deploy versi baru (cara di atas). Tab `Indikator`, `Verifikasi`, `Profil` dibuat otomatis.
 2. Buka alamat `/exec` di browser: harus tertulis `"versi":"pkp1"`.
 3. Unggah file aplikasi ke GitHub; hapus `js/xlsx.js` dan `js/rpk-import.js` di sana.
-4. Untuk menghapus data RPK lama: di editor Apps Script pilih fungsi **`hapusDataRPK`** → **Jalankan**. Jumlah yang dihapus tampil di log.
-   Fungsi ini menghapus tab Kartu serta catatan dan bukti RPK. Berkasnya masuk Sampah Drive dan hilang permanen setelah 30 hari.
+4. Data RPK lama **tidak dihapus**: sejak papan kerja (Code.gs `pkp2`) kegiatan RPK tampil lagi di tab Papan. Fungsi `hapusDataRPK` sudah dihapus.
+
+## Memasang papan kerja (Code.gs pkp2, sekali saja)
+
+1. Tempel **Code.gs** baru di Apps Script lalu Deploy versi baru (sudah termasuk arahan & tanda dibaca; tidak ada kolom baru untuk itu). Tab `Kartu` mendapat 4 kolom baru di belakang secara otomatis (`pj_id`, `checklist`, `kembali`, `indikator`); jangan menggeser kolom lain.
+2. Buka alamat `/exec`: harus tertulis `"versi":"pkp2"`.
+3. Baru setelah itu unggah file aplikasi ke GitHub (VERSION `pkp-v18`). Bila aplikasi lebih dulu terpasang, tab Tugas/Papan menampilkan pesan "aktif setelah admin memasang Code.gs terbaru"; PKP tetap jalan.
 
 ## Indikator atau target berubah (file PKP baru dari Dinkes)
 
 - Target per indikator bisa diubah admin klaster di layar indikator, kecuali yang targetnya berupa batas (mis. ≤20%).
-- Bila daftar indikator berubah: jalankan `python tools/buat-katalog.py "<file>.xlsx" rpk-kanban/js/katalog.js` (butuh `openpyxl`).
+- Bila daftar indikator berubah: jalankan `python tools/buat-katalog.py "<file>.xlsx" rpk-kanban/js/fitur/kinerja/katalog.js` (butuh `openpyxl`).
   Id isian memakai nomor baris Excel, jadi bila susunan baris berubah, isian lama harus dipetakan ulang dulu.
 
 ## Cadangan data

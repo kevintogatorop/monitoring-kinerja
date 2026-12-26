@@ -24,7 +24,17 @@ var SCHEMA = {
   Verifikasi: ['id', 'tahun', 'periode', 'kode', 'klaster', 'analisa', 'kesimpulan', 'rtl', 'target_selesai', 'diubah_oleh', 'diubah'],
   // Identitas puskesmas per tahun; id 'f_<tahun>'. tipe: 1 rawat inap, 2 non rawat inap.
   Profil: ['id', 'tahun', 'puskesmas', 'kecamatan', 'kabupaten', 'tipe', 'diubah_oleh', 'diubah'],
-  // kartu_id = id indikator (nama kolom dipertahankan dari versi RPK)
+  // Papan kerja: satu baris per kegiatan. Kolom awal = kolom versi RPK (data RPK lama tetap terbaca);
+  // kolom baru SELALU ditambah di belakang. status: belum | berjalan | diperiksa | selesai | tidak.
+  Kartu: ['id', 'board_id', 'periode', 'jenis_upaya', 'judul', 'tujuan', 'sasaran', 'target', 'pj',
+    'anggota', 'tgl_mulai', 'tgl_target', 'waktu', 'kebutuhan_sd', 'rincian_anggaran', 'sumber_anggaran',
+    'lintas_sektor', 'indikator_output', 'indikator_outcome', 'status', 'progres', 'alasan', 'rencana',
+    'tgl_target_baru', 'urutan', 'arsip', 'dibuat_oleh', 'dibuat', 'diubah_oleh', 'diubah',
+    'bidang', 'no_rpk', 'anggaran', 'kode_rpk',
+    'pj_id', 'checklist', 'kembali', // papan kerja (Des 2026): PJ = id pengguna, checklist JSON, penanda dikembalikan
+    'indikator'], // id indikator PKP terkait, dipisah koma
+  // kartu_id = id indikator ('p_...'), id kegiatan ('k_...'), atau ruang arahan klaster ('a_<klaster>').
+  // tipe: komentar | aktivitas | arahan (disematkan, dari koordinator/Kapus) | dibaca (isi = id arahan yang dibaca)
   Catatan: ['id', 'kartu_id', 'user_id', 'tipe', 'isi', 'waktu'],
   Bukti: ['id', 'kartu_id', 'user_id', 'file_id', 'thumb_id', 'nama', 'keterangan', 'waktu', 'arsip', 'diubah',
     'ukuran'], // byte berkas asli (Des 2026, kolom di belakang)
@@ -35,6 +45,12 @@ var SCHEMA = {
 var BARIS_KLASTER = { 1: [13, 147], 2: [14, 98], 3: [102, 166], 4: [170, 208], 5: [211, 237] };
 var PERIODE_VERIF = ['t1', 't2', 's1', 't3', 't4', 's2', 'th'];
 var VERIF_FIELDS = ['analisa', 'kesimpulan', 'rtl', 'target_selesai'];
+// Kolom kegiatan yang boleh diubah lewat aplikasi (sama dengan KOLOM_KARTU di js/inti/ops.js).
+var CARD_FIELDS_ = ['judul', 'tujuan', 'pj_id', 'tgl_mulai', 'tgl_target', 'checklist', 'urutan', 'arsip', 'indikator'];
+// Isian RPK yang diperbarui impor Excel (sama dengan KOLOM_RPK di js/inti/ops.js).
+var RPK_FIELDS_ = ['jenis_upaya', 'judul', 'tujuan', 'sasaran', 'target', 'pj', 'waktu', 'kebutuhan_sd', 'rincian_anggaran',
+  'sumber_anggaran', 'lintas_sektor', 'indikator_output', 'indikator_outcome', 'bidang', 'no_rpk', 'anggaran', 'kode_rpk'];
+var STATUS_KARTU_ = ['belum', 'berjalan', 'diperiksa', 'selesai', 'tidak'];
 var MAX_FILE_MB = 10;
 function isDocMime_(m) { return !/^image\//.test(String(m || '')); }
 function isDocName_(n) { return /\.(pdf|docx|xlsx)$/i.test(String(n || '')); }
@@ -48,7 +64,7 @@ var ROLES = ['admin', 'anggota', 'pengamat'];
 /* ============================ Entry points ============================ */
 
 function doGet() {
-  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'pkp1', waktu: now_() });
+  return json_({ ok: true, app: 'monitoring-kinerja', versi: 'pkp2', waktu: now_() });
 }
 
 function doPost(e) {
@@ -179,41 +195,7 @@ function buatAdminKlaster() {
     '\n\nGanti nama & email di aplikasi: menu ⋮ → Pengguna. Bagikan PIN ke masing-masing PIC dan minta mereka mengganti PIN.');
 }
 
-/**
- * HAPUS DATA RPK LAMA (jalankan sekali dari editor, setelah versi PKP dipasang). Aman dijalankan ulang bila terhenti.
- * Dihapus: tab Kartu, catatan & bukti milik kegiatan RPK; berkas buktinya masuk Sampah Drive (hilang permanen setelah 30 hari).
- * Tidak disentuh: Pengguna, Papan, Anggota, Sesi, dan semua data PKP beserta catatan & buktinya.
- */
-function hapusDataRPK() {
-  var milikPkp = function (r) { return !!indikatorId_(r.kartu_id); };
-  var berkas = 0, gagal = 0;
-  table_('Bukti').rows.forEach(function (b) {
-    if (milikPkp(b)) return;
-    [b.file_id, b.thumb_id].forEach(function (id) {
-      if (!id) return;
-      try { var f = DriveApp.getFileById(id); if (!f.isTrashed()) { f.setTrashed(true); berkas++; } } catch (e) { gagal++; }
-    });
-  });
-  var hasil = {};
-  withLock_(function () {
-    ['Bukti', 'Catatan'].forEach(function (name) {
-      var t = table_(name);
-      var sisa = t.rows.filter(milikPkp);
-      hasil[name] = t.rows.length - sisa.length;
-      if (!hasil[name]) return;
-      // tulis dulu yang dipertahankan, baru bersihkan sisanya: bila terhenti di tengah, data PKP tidak hilang
-      if (sisa.length) t.sh.getRange(2, 1, sisa.length, t.h.length).setValues(sisa.map(function (r) { return t.h.map(function (k) { return cell_(r[k]); }); }));
-      t.sh.getRange(2 + sisa.length, 1, hasil[name], t.h.length).clearContent();
-      invalidate_(name);
-    });
-    var kartu = ss_().getSheetByName('Kartu');
-    hasil.Kartu = kartu ? Math.max(0, kartu.getLastRow() - 1) : 0;
-    if (kartu) ss_().deleteSheet(kartu);
-    PropertiesService.getScriptProperties().deleteProperty('COLS_Kartu');
-  });
-  Logger.log('Data RPK dihapus: ' + hasil.Kartu + ' kegiatan, ' + hasil.Catatan + ' catatan, ' + hasil.Bukti + ' bukti (' +
-    berkas + ' berkas masuk Sampah Drive' + (gagal ? ', ' + gagal + ' berkas tidak ditemukan/tidak bisa dibuka' : '') + ').');
-}
+// hapusDataRPK() dihapus (Des 2026): tab Kartu kini dipakai papan kerja, jadi data RPK lama dipertahankan.
 
 /** Darurat: setel ulang PIN admin dari editor. Ubah email di bawah, jalankan, lihat log. */
 function resetPinAdmin() {
@@ -330,13 +312,26 @@ function peranKlaster_(me, klaster) {
   var b = papanKlaster_(klaster);
   return b ? boardRole_(me, b.id) : null;
 }
-function bolehIsi_(me, klaster) { var r = peranKlaster_(me, klaster); return r === 'admin' || r === 'anggota'; }
-/** Indikator tempat catatan/bukti menempel; galat bila id tidak sah. */
+/**
+ * Tempat catatan/bukti menempel: indikator PKP ('p_...') atau kegiatan papan kerja ('k_...').
+ * Hasil: { klaster, tahun, kartu? }. Galat bila tidak ditemukan.
+ */
 function induk_(id) {
+  var a = /^a_([1-5])$/.exec(String(id || ''));
+  if (a) return { arahan: true, klaster: a[1], tahun: '' };
+  if (/^k_/.test(String(id || ''))) {
+    var c = byId_('Kartu', id);
+    if (!c || c.arsip === 'ya') throw err_('Kegiatan tidak ditemukan', 'invalid');
+    var b = byId_('Papan', c.board_id);
+    return { kartu: c, klaster: b ? klasterPapan_(b) : '', tahun: String(c.periode || c.tgl_target || '').slice(0, 4) };
+  }
   var x = indikatorId_(id);
   if (!x) throw err_('Indikator tidak ditemukan', 'invalid');
   return x;
 }
+/** Peran pada induk catatan/bukti: kegiatan → peran di papannya; indikator → peran di klasternya. */
+function peranInduk_(me, x) { return x.kartu ? boardRole_(me, x.kartu.board_id) : peranKlaster_(me, x.klaster); }
+function bolehIsiInduk_(me, x) { var r = peranInduk_(me, x); return r === 'admin' || r === 'anggota'; }
 
 /* ============================ Data ============================ */
 
@@ -351,20 +346,29 @@ function dataFor_(me, since) {
   boards.forEach(function (b) { ids[b.id] = true; });
   var kl = {};
   ['1', '2', '3', '4', '5'].forEach(function (k) { if (peranKlaster_(me, k)) kl[k] = true; });
-  var lihat = function (id) { var x = indikatorId_(id); return !!x && !!kl[x.klaster]; };
+  var kartuTampil = {};
+  var semuaKartu = tabelKartu_();
+  semuaKartu.forEach(function (c) { if (ids[c.board_id] && c.arsip !== 'ya') kartuTampil[c.id] = true; });
+  var lihat = function (id) {
+    if (/^k_/.test(String(id || ''))) return !!kartuTampil[id];
+    var a = /^a_([1-5])$/.exec(String(id || ''));
+    if (a) return !!kl[a[1]];
+    var x = indikatorId_(id); return !!x && !!kl[x.klaster];
+  };
   var res = {
     users: table_('Pengguna').rows.map(function (u) { return publicUser_(u, me.peran === 'admin'); }),
     boards: boards,
     members: table_('Anggota').rows.filter(function (m) { return ids[m.board_id]; }),
     serverTime: REQ_TIME_ || now_(),
-    fitur: 'pkp1',
-    cards: [], // aplikasi versi RPK yang belum diperbarui mengharapkan daftar ini
+    fitur: 'pkp1', // format data PKP tidak berubah, jadi aplikasi versi lama tetap jalan
+    kartu: 'k1',   // papan kerja tersedia
     delta: false
   };
   var baru = function () { return true; };
+  var s = '';
   if (since) {
     // mundur 2 menit agar perubahan yang tersimpan bersamaan tidak terlewat (dikirim ulang tidak masalah)
-    var s = new Date(new Date(since).getTime() - 120000).toISOString();
+    s = new Date(new Date(since).getTime() - 120000).toISOString();
     res.delta = true;
     baru = function (r) { return (r.diubah || r.waktu) > s; };
   }
@@ -373,6 +377,9 @@ function dataFor_(me, since) {
   res.profil = table_('Profil').rows;
   res.notes = table_('Catatan').rows.filter(function (n) { return lihat(n.kartu_id) && baru(n); });
   res.bukti = table_('Bukti').rows.filter(function (b) { return lihat(b.kartu_id) && baru(b) && (since || b.arsip !== 'ya'); });
+  // kegiatan yang diarsipkan / tidak lagi terlihat dikirim sebagai penanda hapus pada sinkron sebagian
+  res.cards = semuaKartu.filter(function (c) { return since ? (c.diubah || c.dibuat) > s : kartuTampil[c.id]; })
+    .map(function (c) { return kartuTampil[c.id] ? c : { id: c.id, _hapus: 'ya' }; });
   return res;
 }
 
@@ -418,6 +425,10 @@ function applyOp_(me, op) {
     case 'ind.save': return saveIndikator_(me, d);
     case 'verif.save': return saveVerifikasi_(me, d);
     case 'profil.save': return saveProfil_(me, d);
+    case 'card.save': return saveCard_(me, d);
+    case 'card.status': return statusCard_(me, d);
+    case 'card.cek': return cekCard_(me, d);
+    case 'card.impor': return imporCard_(me, d);
     case 'note.add': return addNote_(me, d);
     case 'bukti.add': return saveBuktiRow_(me, d, prepareBukti_(me, d));
     case 'bukti.del': return delBukti_(me, d);
@@ -483,13 +494,151 @@ function saveProfil_(me, d) {
   upsert_('Profil', row);
 }
 
+/* ---------- Papan kerja ---------- */
+
+/** Tab Kartu (dibuat otomatis bila belum ada). */
+function tabelKartu_() { return table_('Kartu').rows; }
+
+/** Peran pada kegiatan: 'admin' (koordinator/Kapus), 'pj', 'anggota', 'pengamat', null. Sama dengan peranKartu di js/inti/kartu.js. */
+function peranKartu_(me, c) {
+  var r = boardRole_(me, c.board_id);
+  if (r === 'admin') return 'admin';
+  if (r && r !== 'pengamat' && c.pj_id === me.id) return 'pj';
+  return r;
+}
+
+/** Aturan perpindahan status — tiruan cekPindah di js/inti/kartu.js. Mengembalikan pesan galat atau ''. */
+function cekPindah_(peran, c, ke, alasan, jumlahBukti) {
+  if (STATUS_KARTU_.indexOf(ke) < 0) return 'Status tidak dikenal';
+  if (ke === c.status) return '';
+  var bisaKerja = peran === 'admin' || peran === 'pj';
+  var tombol = null; // langkah yang tersedia lewat tombol besar
+  if (c.status === 'belum' && ke === 'berjalan' && bisaKerja) tombol = {};
+  else if (c.status === 'berjalan' && ke === 'diperiksa' && bisaKerja) tombol = {};
+  else if (c.status === 'diperiksa' && ke === 'selesai' && peran === 'admin') tombol = {};
+  else if (c.status === 'diperiksa' && ke === 'berjalan' && peran === 'admin') tombol = { alasan: true };
+  else if ((c.status === 'selesai' || c.status === 'tidak') && ke === 'berjalan' && peran === 'admin') tombol = { alasan: true };
+  if (peran !== 'admin' && !tombol) return peran === 'pj' ? 'Langkah ini dilakukan koordinator klaster' : 'Hanya penanggung jawab atau koordinator yang bisa mengubah status';
+  if (ke === 'diperiksa' && !jumlahBukti) return 'Kirim minimal 1 foto atau dokumen bukti sebelum lapor selesai';
+  if (tombol && tombol.alasan && !String(alasan || '').trim()) return 'Tulis alasannya agar penanggung jawab tahu yang perlu diperbaiki';
+  return '';
+}
+
+/** Buat / ubah isi kegiatan: hanya koordinator klaster (admin papan) atau admin utama. */
+function saveCard_(me, d) {
+  if (!/^k_[\w]{4,40}$/.test(String(d.id || ''))) throw err_('ID kegiatan tidak sah', 'invalid');
+  var c = byId_('Kartu', d.id);
+  if (!c) {
+    if (!d.board_id || !byId_('Papan', d.board_id)) throw err_('Klaster tidak ditemukan', 'invalid');
+    if (boardRole_(me, d.board_id) !== 'admin') throw err_('Kegiatan baru dibuat koordinator klaster', 'denied');
+    c = { id: d.id, board_id: d.board_id, status: 'belum', dibuat_oleh: me.id, dibuat: now_() };
+  } else if (boardRole_(me, c.board_id) !== 'admin') throw err_('Isi kegiatan diubah koordinator klaster', 'denied');
+  var f = d.f || {};
+  CARD_FIELDS_.forEach(function (k) {
+    if (f[k] === undefined) return;
+    var v = f[k] === null ? '' : String(f[k]).trim();
+    if ((k === 'tgl_mulai' || k === 'tgl_target') && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw err_('Tanggal tidak sah', 'invalid');
+    if (k === 'pj_id' && v && !byId_('Pengguna', v)) throw err_('Penanggung jawab tidak dikenal', 'invalid');
+    if (k === 'checklist' && v) {
+      var list;
+      try { list = JSON.parse(v); } catch (e) { throw err_('Checklist tidak sah', 'invalid'); }
+      if (!Array.isArray(list) || list.length > 30) throw err_('Checklist maksimal 30 langkah', 'invalid');
+    }
+    if (k === 'urutan' && v && !/^-?\d+(\.\d+)?$/.test(v)) throw err_('Urutan tidak sah', 'invalid');
+    if (k === 'arsip' && v && v !== 'ya') throw err_('Nilai arsip tidak sah', 'invalid');
+    if (k === 'indikator' && v) {
+      var ids = v.split(',');
+      if (ids.length > 10) throw err_('Maksimal 10 indikator per kegiatan', 'invalid');
+      ids.forEach(function (x) { if (!indikatorId_(x.trim())) throw err_('Indikator tidak dikenal: ' + x, 'invalid'); });
+    }
+    c[k] = v.slice(0, k === 'checklist' ? 6000 : k === 'tujuan' ? 2000 : 200);
+  });
+  if (!String(c.judul || '').trim()) throw err_('Judul kegiatan wajib diisi', 'invalid');
+  if (c.tgl_target) c.periode = c.tgl_target.slice(0, 7);
+  c.diubah_oleh = me.id;
+  c.diubah = now_();
+  upsert_('Kartu', c);
+  catatAktivitas_(me, c.id, d._log);
+}
+
+/** Pindah status lewat tombol besar atau geser di papan. */
+function statusCard_(me, d) {
+  var c = byId_('Kartu', d.id);
+  if (!c || c.arsip === 'ya') throw err_('Kegiatan tidak ditemukan', 'invalid');
+  var peran = peranKartu_(me, c);
+  var bukti = table_('Bukti').rows.filter(function (b) { return b.kartu_id === c.id && b.arsip !== 'ya'; }).length;
+  var galat = cekPindah_(peran, c, String(d.ke || ''), d.alasan, bukti);
+  if (galat) throw err_(galat, peran ? 'invalid' : 'denied');
+  var dari = c.status;
+  c.status = String(d.ke);
+  if (c.status === 'berjalan' && (dari === 'diperiksa' || dari === 'selesai' || dari === 'tidak')) c.kembali = 'ya';
+  else if (c.status !== 'berjalan') c.kembali = '';
+  if (d.urutan !== undefined && /^-?\d+(\.\d+)?$/.test(String(d.urutan))) c.urutan = String(d.urutan);
+  c.diubah_oleh = me.id;
+  c.diubah = now_();
+  upsert_('Kartu', c);
+  catatAktivitas_(me, c.id, d._log);
+}
+
+/**
+ * Impor RPK dari Excel: satu kegiatan per kegiatan RPK per bulan (id 'k_rpk_<tahun><bulan>_<kode>').
+ * Kegiatan baru: status Rencana, tenggat akhir bulan. Sudah ada: hanya isian RPK yang diperbarui
+ * (status, PJ, tenggat, klaster, checklist, catatan, bukti tidak disentuh), jadi impor ulang aman.
+ */
+function imporCard_(me, d) {
+  var m = /^k_rpk_(20\d{2})(0[1-9]|1[0-2])_[\w]{1,40}$/.exec(String(d.id || ''));
+  if (!m) throw err_('ID kegiatan RPK tidak sah', 'invalid');
+  var c = byId_('Kartu', d.id);
+  if (!c) {
+    if (!d.board_id || !byId_('Papan', d.board_id)) throw err_('Klaster tidak ditemukan', 'invalid');
+    if (boardRole_(me, d.board_id) !== 'admin') throw err_('Impor RPK dilakukan koordinator klaster', 'denied');
+    var akhir = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
+    c = { id: d.id, board_id: d.board_id, periode: m[1] + '-' + m[2], tgl_target: m[1] + '-' + m[2] + '-' + akhir, status: 'belum',
+      urutan: /^-?\d+(\.\d+)?$/.test(String(d.urutan || '')) ? String(d.urutan) : '', dibuat_oleh: me.id, dibuat: now_() };
+  } else if (boardRole_(me, c.board_id) !== 'admin') throw err_('Impor RPK dilakukan koordinator klaster', 'denied');
+  var f = d.f || {};
+  RPK_FIELDS_.forEach(function (k) { if (f[k] !== undefined) c[k] = String(f[k] === null ? '' : f[k]).slice(0, 5000); });
+  if (!String(c.judul || '').trim()) throw err_('Judul kegiatan wajib diisi', 'invalid');
+  c.diubah_oleh = me.id;
+  c.diubah = now_();
+  upsert_('Kartu', c);
+}
+
+/** Centang satu langkah checklist: penanggung jawab atau koordinator. */
+function cekCard_(me, d) {
+  var c = byId_('Kartu', d.id);
+  if (!c || c.arsip === 'ya') throw err_('Kegiatan tidak ditemukan', 'invalid');
+  var peran = peranKartu_(me, c);
+  if (peran !== 'admin' && peran !== 'pj') throw err_('Checklist dicentang penanggung jawab atau koordinator', 'denied');
+  var list = [];
+  try { list = JSON.parse(c.checklist || '[]'); } catch (e) { list = []; }
+  var item = list.filter(function (x) { return x && String(x.id) === String(d.item); })[0];
+  if (!item) throw err_('Langkah checklist tidak ditemukan', 'invalid');
+  item.ok = !!d.ok;
+  c.checklist = JSON.stringify(list);
+  c.diubah_oleh = me.id;
+  c.diubah = now_();
+  upsert_('Kartu', c);
+  catatAktivitas_(me, c.id, d._log);
+}
+
 function addNote_(me, d) {
   if (byId_('Catatan', d.id)) return; // sudah tersimpan (operasi diulang)
   var x = induk_(d.kartu_id);
-  if (!peranKlaster_(me, x.klaster)) throw err_('Tidak punya izin', 'denied');
+  if (!peranInduk_(me, x)) throw err_('Tidak punya izin', 'denied');
   var isi = String(d.isi || '').trim();
   if (!isi) throw err_('Catatan kosong', 'invalid');
-  upsert_('Catatan', { id: d.id, kartu_id: d.kartu_id, user_id: me.id, tipe: 'komentar',
+  var tipe = d.tipe || 'komentar';
+  if (['komentar', 'arahan', 'dibaca'].indexOf(tipe) < 0) throw err_('Jenis catatan tidak dikenal', 'invalid');
+  if (tipe === 'arahan' && peranInduk_(me, x) !== 'admin') throw err_('Arahan hanya dari koordinator klaster atau Kepala Puskesmas', 'denied');
+  if (x.arahan && tipe === 'komentar') throw err_('Ruang arahan klaster hanya untuk arahan', 'invalid');
+  if (tipe === 'dibaca') {
+    var ar = byId_('Catatan', isi);
+    if (!ar || ar.tipe !== 'arahan' || ar.kartu_id !== d.kartu_id) throw err_('Arahan tidak ditemukan', 'invalid');
+    var sudah = table_('Catatan').rows.some(function (n) { return n.tipe === 'dibaca' && n.isi === isi && n.user_id === me.id; });
+    if (sudah || ar.user_id === me.id) return; // tanda dibaca cukup sekali
+  }
+  upsert_('Catatan', { id: d.id, kartu_id: d.kartu_id, user_id: me.id, tipe: tipe,
     isi: isi.slice(0, 5000), waktu: now_() });
 }
 
@@ -498,21 +647,22 @@ function prepareBukti_(me, d) {
   if (!d.id) throw err_('ID bukti kosong', 'invalid');
   if (byId_('Bukti', d.id)) return { skip: true }; // sudah tersimpan (kiriman ulang)
   var x = induk_(d.kartu_id);
-  if (!bolehIsi_(me, x.klaster)) throw err_('Tidak punya izin mengunggah bukti', 'denied');
+  if (x.arahan) throw err_('Ruang arahan klaster tidak menerima berkas', 'invalid');
+  if (!bolehIsiInduk_(me, x)) throw err_('Tidak punya izin mengunggah bukti', 'denied');
   if (!d.full) throw err_('Berkas kosong', 'invalid');
   var mime = d.mime || 'image/jpeg';
   var ext = FILE_EXT_[mime];
   if (!ext) throw err_('Jenis berkas tidak didukung (hanya foto, PDF, Word .docx, Excel .xlsx)', 'invalid');
   // Kebijakan: dokumen final (PDF/Word/Excel) hanya diunggah admin klaster / admin utama; foto boleh semua anggota.
-  if (isDocMime_(mime) && peranKlaster_(me, x.klaster) !== 'admin') throw err_('Dokumen final hanya bisa diunggah admin klaster', 'denied');
+  if (isDocMime_(mime) && peranInduk_(me, x) !== 'admin') throw err_('Dokumen final hanya bisa diunggah admin klaster', 'denied');
   // base64 ≈ 4/3 ukuran asli; batas 10 MB per berkas
   if (String(d.full).length > Math.ceil(MAX_FILE_MB * 1048576 / 3) * 4 + 8) throw err_('Berkas lebih dari ' + MAX_FILE_MB + ' MB', 'invalid');
-  var folder = periodFolder_('PKP ' + x.tahun + ' - Klaster ' + x.klaster);
-  var judul = String(d.judul || 'indikator').slice(0, 200);
+  var folder = periodFolder_(x.kartu ? 'Kegiatan ' + (x.kartu.periode || x.tahun) + ' - Klaster ' + x.klaster : 'PKP ' + x.tahun + ' - Klaster ' + x.klaster);
+  var judul = String(d.judul || (x.kartu ? x.kartu.judul : 'indikator')).slice(0, 200);
   var base = safeName_(judul.slice(0, 40)) + '_' + d.id;
   var bytes = Utilities.base64Decode(d.full);
   var f = folder.createFile(Utilities.newBlob(bytes, mime, base + ext));
-  f.setDescription('Bukti PKP ' + x.tahun + ': ' + judul);
+  f.setDescription((x.kartu ? 'Bukti kegiatan: ' : 'Bukti PKP ' + x.tahun + ': ') + judul);
   var thumbId = '';
   if (d.thumb) {
     thumbId = folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.thumb), 'image/jpeg', base + '_kecil.jpg')).getId();
@@ -536,8 +686,8 @@ function delBukti_(me, d) {
   var b = byId_('Bukti', d.id);
   if (!b) return;
   var x = induk_(b.kartu_id);
-  if (!bolehIsi_(me, x.klaster)) throw err_('Tidak punya izin', 'denied');
-  if (isDocName_(b.nama) && peranKlaster_(me, x.klaster) !== 'admin') throw err_('Dokumen final hanya bisa dihapus admin klaster', 'denied');
+  if (!bolehIsiInduk_(me, x)) throw err_('Tidak punya izin', 'denied');
+  if (isDocName_(b.nama) && peranInduk_(me, x) !== 'admin') throw err_('Dokumen final hanya bisa dihapus admin klaster', 'denied');
   b.arsip = 'ya'; // berkas tetap di Drive, hanya disembunyikan
   b.diubah = now_();
   upsert_('Bukti', b);
@@ -546,7 +696,7 @@ function delBukti_(me, d) {
 function getFile_(me, id, size) {
   var b = byId_('Bukti', id);
   if (!b || b.arsip === 'ya') throw err_('Bukti tidak ditemukan', 'invalid');
-  if (!peranKlaster_(me, induk_(b.kartu_id).klaster)) throw err_('Tidak punya izin', 'denied');
+  if (!peranInduk_(me, induk_(b.kartu_id))) throw err_('Tidak punya izin', 'denied');
   var fid = size === 'thumb' && b.thumb_id ? b.thumb_id : b.file_id;
   var blob = DriveApp.getFileById(fid).getBlob();
   return { mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
@@ -648,8 +798,8 @@ function sheet_(name) {
   if (!sh) throw err_('Tab "' + name + '" belum ada. Jalankan setup().', 'error');
   return sh;
 }
-// Tab PKP dibuat sendiri saat pertama dipakai, jadi memperbarui server cukup tempel kode + Deploy.
-var TAB_BARU_ = ['Indikator', 'Verifikasi', 'Profil'];
+// Tab PKP & Kartu dibuat sendiri saat pertama dipakai, jadi memperbarui server cukup tempel kode + Deploy.
+var TAB_BARU_ = ['Indikator', 'Verifikasi', 'Profil', 'Kartu'];
 function buatTab_(name) {
   var ss = ss_(), sh;
   try { sh = ss.insertSheet(name); } catch (e) { // dibuat permintaan lain pada saat yang sama

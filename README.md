@@ -18,11 +18,14 @@ Cara pasang: lihat **[PANDUAN.md](PANDUAN.md)**.
 index.html, manifest.webmanifest, sw.js   kerangka aplikasi + offline
 css/app.css                               tampilan
 js/config.js                              pengaturan (URL API, nama aplikasi)
-js/app.js                                 antarmuka
-js/katalog.js                             daftar indikator & pola rumus (dibuat otomatis dari Excel)
-js/hitung.js                              mesin hitung (rumus Excel yang sudah diperbaiki)
-js/store.js                               sinkron & antrean offline
-js/backend.js, js/demo-seed.js            penghubung server / mode demo
-js/core.js, js/idb.js                     logika bersama, penyimpanan perangkat
+js/main.js                                titik mulai: memasang fitur & event global
+js/inti/                                  logika murni: format, izin, applyOp
+js/data/                                  sinkron, antrean offline, server/mode demo
+js/ui/                                    kerangka layar, dialog, ikon
+js/fitur/kinerja/                         PKP: katalog (otomatis dari Excel), hitung, layar
+js/fitur/tugas/, js/fitur/papan/          papan kerja: Tugas saya, papan per klaster, kartu bergaya chat
+js/fitur/arahan/                          arahan kegiatan & klaster, tanda dibaca, bulatan belum dibaca, pengingat WhatsApp
+js/fitur/…                                akun (tab Saya), admin, berkas, percakapan
+tests/                                    node --test rpk-kanban/tests/kartu.test.mjs; node rpk-kanban/tests/server-kartu.test.cjs rpk-kanban/apps-script/Code.gs
 apps-script/Code.gs, appsscript.json      backend Google Apps Script
 ```

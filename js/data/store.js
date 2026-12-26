@@ -1,7 +1,8 @@
 // Status aplikasi + mesin sinkron offline.
 // Alur: setiap perubahan → antrean (IndexedDB) → diterapkan langsung ke tampilan → dikirim ke server saat online.
 import { kv, outbox, files, clearAll } from './idb.js';
-import { applyOp, uid, nowIso } from './core.js';
+import { applyOp } from '../inti/ops.js';
+import { uid, nowIso } from '../inti/format.js';
 import { RemoteBackend, DemoBackend, ApiError } from './backend.js';
 
 const listeners = new Set();
@@ -9,7 +10,8 @@ let syncTimer = null;
 let server = null; // salinan terakhir dari server
 let lastFull = 0;   // kapan terakhir mengunduh data penuh
 let needFull = false;
-export const FITUR = 'pkp1'; // versi data server yang dipahami aplikasi ini
+export const FITUR = 'pkp1'; // versi data PKP dari server yang dipahami aplikasi ini
+export const FITUR_KARTU = 'k1'; // papan kerja: server mengirim kartu (Code.gs pkp2 ke atas)
 const FULL_EVERY = 6 * 3600e3; // unduh penuh sesekali sebagai pengaman
 
 export const state = {
@@ -65,7 +67,7 @@ async function tinggalkanRpk() {
   await kv.set('snapshot', server);
 }
 const kosongkan = d => ({ users: d.users || [], boards: d.boards || [], members: d.members || [], serverTime: d.serverTime, fitur: d.fitur || '',
-  indikator: [], verifikasi: [], profil: [], notes: [], bukti: [] });
+  indikator: [], verifikasi: [], profil: [], notes: [], bukti: [], cards: [] });
 
 // Gabungkan jawaban server. Jawaban "delta" hanya berisi baris yang berubah.
 async function saveServer(res) {
@@ -86,8 +88,12 @@ async function saveServer(res) {
     server.profil = d.profil;
     server.notes = merge(server.notes, d.notes, () => false);
     server.bukti = merge(server.bukti, d.bukti, r => r.arsip === 'ya');
+    server.cards = merge(server.cards || [], d.cards || [], r => r._hapus === 'ya' || r.arsip === 'ya');
     server.serverTime = d.serverTime;
     server.fitur = d.fitur || '';
+    // server baru saja mulai mengirim kartu: kartu lama belum ada di HP, perlu unduh penuh
+    if ((d.kartu || '') !== (server.kartu || '')) needFull = true;
+    server.kartu = d.kartu || '';
     // akses ke papan berubah (mis. baru ditambahkan ke papan): perlu unduh penuh
     if (d.boards.map(b => b.id).sort().join() !== prevBoards) needFull = true;
   } else {
@@ -142,6 +148,18 @@ export async function dispatch(type, data) {
   syncTimer = setTimeout(sync, 1200);
 }
 
+/** Catat banyak perubahan sekaligus (impor RPK): satu transaksi IndexedDB, satu kali gambar ulang. */
+export async function dispatchMany(list) {
+  if (!list.length) return;
+  const ops = list.map(([type, data]) => ({ opId: uid('op'), type, data, t: nowIso() }));
+  await outbox.addMany(ops);
+  ops.forEach(op => applyOp(state.data, op, state.me));
+  state.pending += ops.length;
+  emit();
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, 1200);
+}
+
 let syncing = null;
 let busyCount = 0;   // berapa kali berturut-turut server sibuk
 let retryTimer = null;
@@ -166,11 +184,14 @@ async function doSync() {
   let busy = false;
   try {
     const ops = await outbox.all();
-    const light = ops.filter(o => o.type !== 'bukti.add');
-    const heavy = ops.filter(o => o.type === 'bukti.add');
+    // Urutan antrean dipertahankan: "lapor selesai" harus tiba SETELAH foto buktinya.
+    // Operasi ringan digabung maks 25 per kiriman; foto/dokumen dikirim satu per satu.
     const batches = [];
-    for (let i = 0; i < light.length; i += 25) batches.push(light.slice(i, i + 25));
-    heavy.forEach(o => batches.push([o])); // foto dikirim satu per satu
+    for (const o of ops) {
+      const last = batches[batches.length - 1];
+      if (o.type !== 'bukti.add' && last && last[0].type !== 'bukti.add' && last.length < 25) last.push(o);
+      else batches.push([o]);
+    }
     let res = null;
     const since = () => (!needFull && server && server.serverTime && server.fitur === FITUR && Date.now() - lastFull < FULL_EVERY) ? server.serverTime : undefined;
     for (const batch of batches) {

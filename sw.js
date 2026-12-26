@@ -1,10 +1,20 @@
 // Service worker: simpan kerangka aplikasi agar bisa dibuka tanpa internet.
 // Naikkan VERSION setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'pkp-v15';
+const VERSION = 'pkp-v18';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/config.js', 'js/app.js', 'js/store.js', 'js/core.js', 'js/idb.js', 'js/backend.js', 'js/demo-seed.js',
-  'js/hitung.js', 'js/katalog.js',
+  'js/config.js', 'js/data/backend.js', 'js/data/demo-seed.js', 'js/data/idb.js',
+  'js/data/store.js', 'js/fitur/admin/klaster.js', 'js/fitur/admin/pengguna.js', 'js/fitur/akun/masuk.js',
+  'js/fitur/akun/menu.js', 'js/fitur/arahan/arahan.js', 'js/fitur/arahan/baca.js', 'js/fitur/beranda/kapus.js',
+  'js/fitur/beranda/ringkas.js', 'js/fitur/berkas/berkas.js', 'js/fitur/impor/impor-dialog.js', 'js/fitur/impor/rpk-import.js',
+  'js/fitur/impor/xlsx.js', 'js/fitur/kinerja/beranda.js', 'js/fitur/kinerja/hitung.js', 'js/fitur/kinerja/indikator.js',
+  'js/fitur/kinerja/isian.js', 'js/fitur/kinerja/katalog.js', 'js/fitur/kinerja/klaster.js', 'js/fitur/kinerja/petunjuk.js',
+  'js/fitur/kinerja/pkp.js', 'js/fitur/kinerja/rekap.js', 'js/fitur/kinerja/unduh.js', 'js/fitur/kinerja/verifikasi.js',
+  'js/fitur/papan/aksi.js', 'js/fitur/papan/kartu-dialog.js', 'js/fitur/papan/kartu.js', 'js/fitur/papan/papan.js',
+  'js/fitur/papan/pilih.js', 'js/fitur/papan/seret.js', 'js/fitur/percakapan/composer.js', 'js/fitur/percakapan/timeline.js',
+  'js/fitur/tugas/tugas.js', 'js/inti/arahan.js', 'js/inti/format.js', 'js/inti/izin.js',
+  'js/inti/kartu.js', 'js/inti/ops.js', 'js/inti/pantau.js', 'js/main.js',
+  'js/ui/dialog.js', 'js/ui/ikon.js', 'js/ui/kerangka.js', 'js/ui/konteks.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
