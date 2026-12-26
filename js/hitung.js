@@ -1,5 +1,6 @@
-// Mesin hitung PKP. Hasilnya SENGAJA persis sama dengan rumus di file Excel Dinkes (keputusan 26 Des 2026),
-// termasuk rumus yang janggal. Jangan "dibetulkan" di sini tanpa persetujuan; daftar kejanggalannya ada di HANDOFF.md.
+// Mesin hitung PKP dengan rumus Excel Dinkes yang SUDAH DIPERBAIKI (keputusan 26 Des 2026).
+// katalog.js tetap memuat rumus asli file; perbaikannya ada di berkas ini dan sama dengan
+// "PKP 2025 - rumus diperbaiki.xlsx". Daftar perbaikan: HANDOFF.md. Versi persis Excel asli: commit 9502f64.
 import { KATALOG } from './katalog.js';
 
 export const PERIODE = [
@@ -25,7 +26,6 @@ export const KELOMPOK = [
   ...KATALOG.g2.map(x => ({ ...x, s: 2, klaster: x.r === 238 ? 0 : klasterBaris2(x.r) })),
 ];
 export const REKAP = KATALOG.rekap;
-export const VERIF_KOLOM = KATALOG.verifKolom; // kolom Rekapitulasi yang dibaca tiap lembar Verifikasi di Excel
 export const CONTOH_VERIF = KATALOG.contoh;
 const pad3 = n => String(n).padStart(3, '0');
 export const idIndikator = (tahun, it) => `p_${tahun}_${it.klaster}_${pad3(it.r)}`;
@@ -41,43 +41,51 @@ export function indikatorDari(id) {
 const num = v => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 const sum = a => a.reduce((x, y) => x + (y ?? 0), 0);
 const avg = a => { const b = a.filter(x => x !== null); return b.length ? sum(b) / b.length : null; }; // AVERAGE: sel kosong diabaikan
-const last = a => { for (let i = a.length - 1; i >= 0; i--) if (a[i] > 0) return a[i]; return 0; }; // nilai terakhir yang > 0
-const bagi = (a, b) => (a === null || !b ? 0 : Math.min(1, a / b)); // IFERROR(...;0), dibatasi 100%
+const last = a => { for (let i = a.length - 1; i >= 0; i--) if (a[i] !== null) return a[i]; return null; }; // isian terakhir (0 ikut dihitung)
+const bagi = (a, b) => (a === null || !b ? 0 : Math.min(1, a / b)); // dibatasi 100%
 
 export const bulanan = row => Array.from({ length: 12 }, (_, i) => num(row && row[`b${i + 1}`]));
 
-/** Target yang dipakai rumus: kolom Target (bisa diubah admin) atau angka tetap di dalam rumus Excel. */
-export const targetTetap = it => typeof it.j === 'number' || it.j === 'sumI80';
-export const targetDari = (it, row) => { const t = num(row && row.target); return t !== null && !targetTetap(it) ? t : (it.target ?? null); };
+// Baris (KLASTER 2,3,4,5) yang diperlakukan khusus:
+const KONDISI = new Set([62, 63, 64, 136]); // isian = keadaan saat itu, bukan tambahan: pakai isian terakhir, jangan dijumlah
+const MAKIN_RENDAH = new Set([62, 63, 64, 85, 96, 126, 157]); // stunting, underweight, wasting, merokok: makin rendah makin baik
+export const makinRendah = it => it.s === 2 && (MAKIN_RENDAH.has(it.r) || (!!it.tier && it.r !== 136));
+/** Cara menggabungkan bulan: 'sum' dijumlah, 'last' isian terakhir, 'avg' rata-rata. */
+export const caraGabung = it => (KONDISI.has(it.r) ? 'last' : it.w);
 
-/** Klaster 2-5: target sasaran, total, cakupan 6 periode + tahunan. */
+/** Target persen: isian admin, atau target di file. Yang di file berupa teks ("≥95%", "≤20%") tetap memakai angka di rumus. */
+export const targetTetap = it => it.target === undefined;
+export const targetDari = (it, row) => { const t = num(row && row.target); return targetTetap(it) ? it.j : (t ?? it.target); };
+
+/** Klaster 2-5: target sasaran, total, cakupan 6 periode + tahunan. Klaster 1: posisi nilai di akhir tiap periode. */
 export function hitungIndikator(it, row) {
   const b = bulanan(row);
-  if (it.s === 1) return { b, total: last(b), terisi: b.filter(x => x !== null).length };
-  const I = num(row && row.sasaran);
-  const S = sum(b);
-  const J = it.j === 'G' ? (I ?? 0) * targetDari(it, row)
-    : it.j === 'sumG' ? S * targetDari(it, row)
-      : it.j === 'sumI80' ? (I ? S / I * 0.8 : 0)
-        : (I ?? 0) * it.j;
-  const W = it.w === 'sum' ? S : it.w === 'last' ? last(b) : (avg(b) ?? 0);
-  const c = PERIODE.slice(0, 6).map(p => { const x = b.slice(p.dari - 1, p.sampai); return bagi(it.w === 'avg' ? avg(x) : sum(x), J); });
-  let th;
-  if (it.tier) {
-    th = 0;
-    if (I) {
-      const x = W / I;
-      const hit = it.tier.slice(0, -1).find(([o, v]) => (o === '>=' ? x >= v : o === '<=' ? x <= v : x < v));
-      const ekor = it.tier[it.tier.length - 1];
-      th = hit ? hit[2] : ekor === 'r' ? x : ekor;
-    }
-  } else th = bagi(W, J);
-  return { b, sasaran: I, J, total: W, c: [...c, th], terisi: b.filter(x => x !== null).length };
+  const terisi = b.filter(x => x !== null).length;
+  if (it.s === 1) {
+    const c = PERIODE.map(p => last(b.slice(0, p.sampai)) ?? 0);
+    return { b, total: c[6], c, terisi };
+  }
+  const I = num(row && row.sasaran), T = targetDari(it, row), J = (I ?? 0) * T, w = caraGabung(it);
+  const c = PERIODE.map(p => {
+    const x = w === 'last' ? last(b.slice(0, p.sampai)) : (w === 'avg' ? avg : a => (a.some(y => y !== null) ? sum(a) : null))(b.slice(p.dari - 1, p.sampai));
+    if (x === null || !I) return 0;
+    const porsi = w === 'sum' ? (p.sampai - p.dari + 1) / 12 : 1; // target setahun dibagi sesuai panjang periode
+    if (it.tier) return skala(it.tier, x / (I * porsi));
+    if (MAKIN_RENDAH.has(it.r)) { const r = x / (I * porsi); return r <= T ? 1 : T / r; }
+    return bagi(x, J * porsi);
+  });
+  return { b, sasaran: I, J, total: w === 'sum' ? sum(b) : (w === 'last' ? last(b) : avg(b)) ?? 0, c, terisi };
+}
+// Skala nilai yang tertulis di kolom Cara Penghitungan (KB dan penggunaan obat).
+function skala(tier, x) {
+  const hit = tier.slice(0, -1).find(([o, v]) => (o === '>=' ? x >= v : o === '<=' ? x <= v : x < v));
+  const ekor = tier[tier.length - 1];
+  return hit ? hit[2] : ekor === 'r' ? x : ekor;
 }
 
 /**
  * Hitung satu tahun. `rows`: Map id → baris isian. `tipe`: '1' rawat inap, '2' non rawat inap.
- * Hasil: ind (per id indikator), k1/k2 (per baris Excel), rekap (urutan REKAP, 7 periode), cakupan & kategori per periode.
+ * Hasil: ind (per id indikator), k1/k2 (per baris Excel, 7 periode), rekap (urutan REKAP), cakupan & kategori per periode.
  */
 export function hitungTahun(tahun, rows, tipe = '1') {
   const ind = new Map(), k1 = {}, k2 = {};
@@ -85,38 +93,24 @@ export function hitungTahun(tahun, rows, tipe = '1') {
     const id = idIndikator(tahun, it);
     const h = hitungIndikator(it, rows.get(id));
     ind.set(id, h);
-    if (it.s === 1) k1[it.r] = [...h.b, h.total]; else k2[it.r] = h.c;
+    (it.s === 1 ? k1 : k2)[it.r] = h.c;
   }
-  const g1 = new Map(KATALOG.g1.map(g => [g.r, g])), g2 = new Map(KATALOG.g2.map(g => [g.r, g]));
   const ri = String(tipe) === '1';
-  const nilai1 = r => {
-    if (k1[r]) return k1[r];
-    const g = g1.get(r);
-    const anak = g.avg.map(x => [x, nilai1(x)]);
-    return (k1[r] = Array.from({ length: 13 }, (_, i) => {
-      // Excel: hanya kolom Januari yang membaca tipe puskesmas; kolom lain selalu tanpa Rawat Inap.
-      const pakai = g.ri ? anak.filter(([x]) => x !== g.ri || (ri && i === 0)) : anak;
-      return avg(pakai.map(([, v]) => v[i])) ?? 0;
-    }));
+  // Nilai kelompok = rata-rata anggotanya; kelompok Rawat Inap hanya ikut bila puskesmas rawat inap.
+  const kelompok = (nilai, daftar) => {
+    const g = new Map(daftar.map(x => [x.r, x]));
+    const cari = r => (nilai[r] ??= PERIODE.map((_, i) => avg(g.get(r).avg.filter(x => x !== g.get(r).ri || ri).map(x => cari(x)[i]))));
+    daftar.forEach(x => cari(x.r));
   };
-  const nilai2 = r => {
-    if (k2[r]) return k2[r];
-    const g = g2.get(r);
-    const anak = g.avg.filter(x => x !== g.ri || ri).map(nilai2);
-    return (k2[r] = PERIODE.map((p, i) => (g.nol && g.nol.includes(p.col) ? 0 : avg(anak.map(v => v[i])))));
-  };
-  KATALOG.g1.forEach(g => nilai1(g.r)); KATALOG.g2.forEach(g => nilai2(g.r));
-  const bulanK1 = [2, 5, 5, 8, 11, 11, 12]; // Mar, Jun, Jun, Sep, Des, Des, TOTAL
-  const p1 = r => bulanK1.map(i => k1[r][i]);
-  const rekap = REKAP.map(x => (x.s === 1 ? p1(x.r) : k2[x.r]));
-  const manajemen = p1(148), pelayanan = k2[238];
-  return { ind, k1, k2, rekap, manajemen, pelayanan, kategori: manajemen.map((m, i) => kategori(m, pelayanan[i])) };
+  kelompok(k1, KATALOG.g1); kelompok(k2, KATALOG.g2);
+  const manajemen = k1[148], pelayanan = k2[238];
+  return { ind, k1, k2, rekap: REKAP.map(x => (x.s === 1 ? k1 : k2)[x.r]), manajemen, pelayanan, kategori: manajemen.map((m, i) => kategori(m, pelayanan[i])) };
 }
 
-/** Rumus kategori Excel. `p` berupa pecahan (0-1) tetapi dibandingkan dengan 90 dan 81, jadi di Excel hasilnya selalu "Kurang". */
+/** Tabel kategori di tab REKAPITULASI. `m` skala 0-10, `p` pecahan 0-1. */
 export function kategori(m, p) {
-  if (p > 90) return m > 8.4 ? 'Baik' : m >= 5.5 ? 'Cukup' : 'Kurang';
-  if (p >= 81) return m >= 5.5 ? 'Cukup' : 'Kurang';
+  if (p > 0.9) return m > 8.4 ? 'Baik' : m >= 5.5 ? 'Cukup' : 'Kurang';
+  if (p >= 0.81) return m >= 5.5 ? 'Cukup' : 'Kurang';
   return 'Kurang';
 }
 

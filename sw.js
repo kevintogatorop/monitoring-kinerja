@@ -1,6 +1,6 @@
 // Service worker: simpan kerangka aplikasi agar bisa dibuka tanpa internet.
 // Naikkan VERSION setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'pkp-v14';
+const VERSION = 'pkp-v15';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/config.js', 'js/app.js', 'js/store.js', 'js/core.js', 'js/idb.js', 'js/backend.js', 'js/demo-seed.js',

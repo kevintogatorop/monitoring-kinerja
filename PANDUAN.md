@@ -99,7 +99,7 @@ Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada d
 
 1. Pilih bulan di kanan atas (mis. **Des 2026 ▾**), lalu buka klaster.
 2. **Klaster 1:** ketuk nilai **0 / 4 / 7 / 10**. Ketuk nama indikator untuk membaca arti tiap nilai. Ketuk nilai yang sama lagi untuk mengosongkan.
-   Nilai tribulan di Excel diambil dari bulan terakhirnya (Maret, Juni, September, Desember), jadi bulan itu harus terisi.
+   Nilai tribulan memakai isian terakhir sampai akhir tribulan itu. Indikator yang belum pernah diisi dihitung 0.
 3. **Klaster 2–5:** ketik pencapaian **bulan itu saja**, bukan akumulasi. Di laptop, **Enter** pindah ke indikator berikutnya.
 4. Foto, dokumen, dan catatan menempel pada indikatornya: ketuk nama indikator → *Catatan dan foto bukti* / *Dokumen bukti*.
 5. Setiap perubahan tercatat (siapa, kapan, dari berapa ke berapa) di catatan indikator.
@@ -108,7 +108,7 @@ Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada d
 
 - **Rekapitulasi** terisi otomatis untuk Tribulan I–IV, Semester I–II, dan Tahunan. Bisa dicetak/PDF atau diunduh (CSV), termasuk semua isian.
 - **Verifikasi**: pilih periode, ketuk baris, isi Analisa, Kesimpulan, Rencana Tindak Lanjut, Target Penyelesaian. Wajib untuk semua baris.
-- Perhitungan **persis sama dengan rumus file Excel Dinkes**, termasuk kejanggalannya. Akibatnya kategori kinerja akhir selalu "Kurang".
+- Rumus file Excel Dinkes yang salah **sudah diperbaiki**, jadi angkanya bisa berbeda dari file asli. Cakupan tribulan dibandingkan dengan 1/4 target setahun, semester dengan 1/2.
 - Pengguna yang hanya punya akses ke satu klaster hanya melihat bagian klasternya; kategori akhir tampil bagi yang punya akses ke semua klaster.
 
 ---
@@ -126,7 +126,7 @@ Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada d
 ## Memperbarui aplikasi
 
 - **File aplikasi** (HTML/JS/CSS): unggah file baru ke GitHub, lalu **naikkan `VERSION`** di `sw.js`
-  (misalnya `pkp-v14` → `pkp-v15`) supaya HP mengambil versi baru.
+  (misalnya `pkp-v15` → `pkp-v16`) supaya HP mengambil versi baru.
 - **Code.gs:** tempel kode baru di Apps Script → **Terapkan → Kelola deployment** → ikon pensil → Versi: **Versi baru**
   → **Terapkan**. URL `/exec` tetap sama, tidak perlu mengubah `config.js`.
 
@@ -140,7 +140,7 @@ Menu lain (Pengguna, Identitas puskesmas, Ganti PIN, Pasang di HP, Keluar) ada d
 
 ## Indikator atau target berubah (file PKP baru dari Dinkes)
 
-- Target per indikator bisa diubah admin klaster di layar indikator, kecuali yang angkanya tertulis di dalam rumus Excel.
+- Target per indikator bisa diubah admin klaster di layar indikator, kecuali yang targetnya berupa batas (mis. ≤20%).
 - Bila daftar indikator berubah: jalankan `python tools/buat-katalog.py "<file>.xlsx" rpk-kanban/js/katalog.js` (butuh `openpyxl`).
   Id isian memakai nomor baris Excel, jadi bila susunan baris berubah, isian lama harus dipetakan ulang dulu.
 

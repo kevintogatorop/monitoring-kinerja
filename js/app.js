@@ -5,8 +5,8 @@ import {
   fmtDate, fmtTime, BULAN_NAMA, initials, avatarColor, esc, isDocName, fmtSize,
 } from './core.js';
 import {
-  INDIKATOR, KELOMPOK, REKAP, PERIODE, NILAI_K1, VERIF_KOLOM, CONTOH_VERIF, idIndikator, indikatorDari, hitungTahun, hitungIndikator,
-  targetTetap, targetDari, bacaAngka, fmtAngka, fmtPersen, fmtNilai,
+  INDIKATOR, KELOMPOK, REKAP, PERIODE, NILAI_K1, CONTOH_VERIF, idIndikator, indikatorDari, hitungTahun, hitungIndikator,
+  targetTetap, targetDari, makinRendah, caraGabung, bacaAngka, fmtAngka, fmtPersen, fmtNilai,
 } from './hitung.js';
 
 const app = document.getElementById('app');
@@ -103,7 +103,7 @@ const barisOf = id => H().rows.get(id) || {};
 const RAWAT_INAP = new Set(['1_143', '1_144', '1_145', '5_231']);
 const perluDiisi = it => profil().tipe !== '2' || !RAWAT_INAP.has(`${it.klaster}_${it.r}`);
 const indikatorK = k => INDIKATOR.filter(it => it.klaster === k && perluDiisi(it));
-const nilaiKelompok = g => (g.s === 1 ? H().k1[g.r][12] : H().k2[g.r][6]);
+const nilaiKelompok = g => (g.s === 1 ? H().k1[g.r][6] : H().k2[g.r][6]);
 const adaBulan = (id, b = ui.bulan) => !['', undefined].includes(barisOf(id)[`b${b}`]);
 
 function avatar(userId, size = '') {
@@ -388,24 +388,24 @@ function isiK1(id, it, ro) {
     <div class="bln-row">${BLN.map((b, i) => `<button class="bln ${ui.bulan === i + 1 ? 'on' : ''}" id="bln-${i + 1}" data-act="bulan" data-b="${i + 1}"><small>${b}</small><b>${esc(row[`b${i + 1}`] ?? '') || '–'}</b></button>`).join('')}</div>
     <div class="skala">${NILAI_K1.map((n, i) => `<button class="skl n${n} ${v === String(n) ? 'on' : ''}" id="skl-${n}" data-act="skor" data-id="${id}" data-v="${n}" aria-pressed="${v === String(n)}" ${ro ? 'disabled' : ''}><b>${n}</b><span>${teks(it.skala[i])}</span></button>`).join('')}</div>
     ${ro ? '' : '<p class="muted small">Ketuk nilai yang sama sekali lagi untuk mengosongkan.</p>'}
-    <p class="small">Nilai tahunan: <b>${fmtAngka(H().ind.get(id).total)}</b> <span class="muted">(nilai terakhir yang lebih dari 0)</span></p></section>`;
+    <p class="small">Nilai tahunan: <b>${fmtAngka(H().ind.get(id).total)}</b> <span class="muted">(isian terakhir)</span></p></section>`;
 }
 
 function isiK2(id, it, ro) {
   const row = barisOf(id), h = H().ind.get(id), adm = adminK(it.klaster);
-  const tetap = targetTetap(it);
-  const tFile = it.targetTeks || (it.target !== undefined ? fmtPersen(it.target, 2) : '');
-  const jTeks = typeof it.j === 'number' ? fmtPersen(it.j, 2) : it.j === 'sumI80' ? '80%' : '';
+  const tetap = targetTetap(it), rendah = makinRendah(it), cara = caraGabung(it);
+  const tFile = it.targetTeks || fmtPersen(it.target, 2);
   const T = targetDari(it, row);
   return `<section class="card" data-p="sas"><h3>Sasaran dan target ${ui.tahun}</h3>
       <div class="two"><label>Total sasaran${it.satuan ? ` (${esc(it.satuan)})` : ''}${isianAngka(id, 'sasaran', row.sasaran, 'Total sasaran', !adm)}</label>
       <label>Target${tetap ? `<input readonly value="${esc(tFile)}">` : `<span class="akhiran">${isianAngka(id, 'target', T === null ? '' : +(T * 100).toFixed(6), 'Target persen', !adm)}<i>%</i></span>`}</label></div>
-      <p class="small">Target sasaran: <b>${fmtAngka(h.J)}</b>${tetap && jTeks && jTeks !== tFile ? ` <span class="muted">(rumus Excel memakai ${jTeks})</span>` : ''}${row.target && !tetap && Number(row.target) !== it.target ? ` <span class="muted">(target file: ${tFile})</span>` : ''}</p>
+      ${it.tier ? '' : `<p class="small">${rendah ? 'Batas' : 'Target sasaran'}: <b>${fmtAngka(h.J)}</b>${row.target && !tetap && Number(row.target) !== it.target ? ` <span class="muted">(target file: ${tFile})</span>` : ''}</p>`}
+      ${rendah ? '<p class="small">Makin rendah hasilnya, makin baik nilainya.</p>' : ''}
       ${adm ? '' : '<p class="muted small">Sasaran dan target diisi admin klaster.</p>'}</section>
     <section class="card"><h3>Pencapaian per bulan ${ui.tahun}</h3>
       ${adaTidak(it) ? '<p class="small">Isi <b>1</b> bila ada, <b>0</b> bila tidak. Total sasaran juga diisi 1.</p>' : ''}
       <div class="bln-grid">${BLN.map((b, i) => `<label data-p="b${i + 1}" class="${ui.bulan === i + 1 ? 'kini' : ''}">${b}${isianAngka(id, `b${i + 1}`, row[`b${i + 1}`], `Pencapaian ${BULAN_NAMA[i]}`, ro)}</label>`).join('')}</div>
-      <p class="small" data-p="tot">Total: <b>${fmtAngka(h.total)}</b>${it.w === 'last' ? ' <span class="muted">(isian terakhir)</span>' : it.w === 'avg' ? ' <span class="muted">(rata-rata bulan terisi)</span>' : ''}</p></section>
+      <p class="small" data-p="tot">Total: <b>${fmtAngka(h.total)}</b>${cara === 'last' ? ' <span class="muted">(isian terakhir)</span>' : cara === 'avg' ? ' <span class="muted">(rata-rata bulan terisi)</span>' : ''}</p></section>
     <section class="card" data-p="cak"><h3>Cakupan</h3><div class="cak">${PERIODE.map((p, i) => `<div class="${p.key === 'th' ? 'th' : ''}"><small>${p.short}</small><b>${fmtPersen(h.c[i])}</b><span class="bar"><span style="width:${h.c[i] * 100}%"></span></span></div>`).join('')}</div></section>`;
 }
 
@@ -631,8 +631,8 @@ VIEWS.rekap = {
       ${periodeChips()}
       ${bisaMan && bisaPel ? `<section class="card hasil"><div><small>Cakupan Manajemen</small><b>${fmtNilai(1, h.manajemen[pi])}</b></div><div><small>Cakupan Pelayanan</small><b>${fmtNilai(2, h.pelayanan[pi])}</b></div>
         <div class="kat ${h.kategori[pi].toLowerCase()}"><small>Kinerja ${P.label}</small><b>${h.kategori[pi]}</b></div></section>
-        <p class="hint left">Kategori mengikuti rumus file Excel Dinkes apa adanya. Rumus itu membandingkan cakupan pelayanan dengan 90, padahal nilainya paling tinggi 1 (100%), sehingga hasilnya selalu "Kurang".</p>` : ''}
-      ${bisaMan && pi < 6 && !indikatorK(1).some(it => adaBulan(idIndikator(ui.tahun, it), P.sampai)) ? `<div class="info-bar">${icon('alert')}<span>Nilai manajemen ${P.label} diambil dari bulan <b>${BULAN_NAMA[P.sampai - 1]}</b>, dan bulan itu belum diisi.</span></div>` : ''}
+        <p class="hint left">Rumus sudah diperbaiki, jadi angkanya bisa berbeda dari file Excel Dinkes yang asli.</p>` : ''}
+      ${bisaMan && !indikatorK(1).some(it => Array.from({ length: P.sampai - P.dari + 1 }, (_, i) => P.dari + i).some(b => adaBulan(idIndikator(ui.tahun, it), b))) ? `<div class="info-bar">${icon('alert')}<span>Klaster 1 belum diisi sama sekali pada ${P.label}. Nilainya masih memakai isian sebelumnya.</span></div>` : ''}
       ${bisaMan ? `<h2 class="sec">Manajemen</h2>${tabel(rows.filter(x => x.s === 1).map(tr).join('') + tot('CAKUPAN MANAJEMEN', 1, h.manajemen))}` : ''}
       ${rows.some(x => x.s === 2) ? `<h2 class="sec">Pelayanan klaster</h2>${tabel(rows.filter(x => x.s === 2).map(tr).join('') + (bisaPel ? tot('CAKUPAN PELAYANAN KLASTER', 2, h.pelayanan) : ''))}` : ''}
       <h2 class="sec">Grafik ${P.label}</h2>${klasterSaya().map(grafik).join('')}
@@ -654,14 +654,14 @@ const verifLengkap = v => VF.every(([k]) => String(v[k] || '').trim());
 VIEWS.verifikasi = {
   bar: () => `${barTitle('Verifikasi', `Tahun ${ui.tahun}`)}<div class="ab-actions">${tahunChip()}${syncBtn()}${menuBtn()}</div>`,
   body: () => {
-    const pi = PERIODE.findIndex(p => p.key === ui.periode), P = PERIODE[pi], kol = VERIF_KOLOM[pi];
+    const pi = PERIODE.findIndex(p => p.key === ui.periode), P = PERIODE[pi];
     const rows = rekapSaya();
     const siap = rows.filter(x => verifLengkap(verifRow(x.kode))).length;
     return `<div class="wrap lebar">${kopCetak(`Lembar Verifikasi Puskesmas — ${P.label}`)}
       ${periodeChips()}
-      <p class="hint left" data-p="vn"><b>${siap} dari ${rows.length}</b> baris lengkap. Semua klaster wajib diisi oleh admin klaster.${kol !== pi ? ` Mengikuti file Excel, nilai di lembar ini diambil dari kolom <b>${PERIODE[kol].label}</b>.` : ''}</p>
+      <p class="hint left" data-p="vn"><b>${siap} dari ${rows.length}</b> baris lengkap. Semua klaster wajib diisi oleh admin klaster.</p>
       <div class="vlist">${rows.map(x => {
-        const v = verifRow(x.kode), n = H().rekap[x.i][kol], ok = verifLengkap(v);
+        const v = verifRow(x.kode), n = H().rekap[x.i][pi], ok = verifLengkap(v);
         return `<button class="vr ${x.kode.includes('.') ? '' : 'kl'}" id="v-${x.kode}" data-act="verif" data-kode="${x.kode}" data-p="v${x.kode}">
           <span class="vr-h"><b>${esc(x.kode)} ${esc(x.nama)}</b><span class="vr-n ${ambang(x.s, n)}">${fmtNilai(x.s, n)}<small>target ${x.s === 1 ? '&gt; 8,4' : '&gt; 90%'}</small></span></span>
           ${VF.some(([k]) => v[k]) ? `<span class="vr-f">${VF.map(([k, l]) => `<span><i>${l}</i>${v[k] ? teks(v[k]) : '<em>belum diisi</em>'}</span>`).join('')}</span>` : '<span class="muted small">Belum diisi</span>'}
@@ -678,7 +678,7 @@ function verifDialog(kode) {
   const pi = PERIODE.findIndex(p => p.key === ui.periode), v = verifRow(kode), adm = adminK(x.k);
   const id = verifId(kode); // periode/tahun bisa berganti saat dialog terbuka
   openDialog(`<h3>${esc(kode)} ${esc(x.nama)}</h3>
-    <p class="small">${PERIODE[pi].label} ${ui.tahun} · Nilai <b>${fmtNilai(x.s, H().rekap[x.i][VERIF_KOLOM[pi]])}</b> · Target <b>${x.s === 1 ? '&gt; 8,4' : '&gt; 90%'}</b></p>
+    <p class="small">${PERIODE[pi].label} ${ui.tahun} · Nilai <b>${fmtNilai(x.s, H().rekap[x.i][pi])}</b> · Target <b>${x.s === 1 ? '&gt; 8,4' : '&gt; 90%'}</b></p>
     ${VF.map(([k, l]) => `<label>${l}${k === 'target_selesai' ? `<input name="${k}" value="${esc(v[k])}" placeholder="Contoh: ${esc(CONTOH_VERIF[k])}" ${adm ? '' : 'readonly'}>` : `<textarea name="${k}" rows="3" maxlength="3000" placeholder="Contoh: ${esc(CONTOH_VERIF[k])}" ${adm ? '' : 'readonly'}>${esc(v[k])}</textarea>`}</label>`).join('')}
     ${adm ? '' : '<p class="muted small">Lembar verifikasi diisi admin klaster.</p>'}
     <div class="dlg-actions"><button type="button" class="btn" data-close>${adm ? 'Batal' : 'Tutup'}</button>${adm ? '<button class="btn primary" type="submit">Simpan</button>' : ''}</div>`,
@@ -693,8 +693,8 @@ function verifDialog(kode) {
 VIEWS.petunjuk = {
   bar: () => `${barTitle('Petunjuk pengisian', 'Dari file PKP Dinas Kesehatan')}<div class="ab-actions">${syncBtn()}${menuBtn()}</div>`,
   body: () => `<div class="wrap petunjuk">
-    <section class="card"><h3>Klaster 1 (Manajemen)</h3><ul><li>Pilih bulan di kanan atas, lalu beri nilai <b>0, 4, 7, atau 10</b> pada tiap indikator.</li><li>Arti tiap nilai tampil setelah nama indikator diketuk.</li><li>Nilai tribulan diambil dari bulan terakhirnya: Maret, Juni, September, Desember. Pastikan bulan itu terisi.</li></ul></section>
-    <section class="card"><h3>Klaster 2, 3, 4, 5 (Pelayanan)</h3><ul><li>Admin klaster mengisi <b>total sasaran</b> setahun di awal tahun.</li><li>Anggota mengisi <b>pencapaian</b> tiap bulan. Tulis jumlah bulan itu saja, bukan akumulasi.</li><li>Target sasaran dan cakupan dihitung otomatis.</li><li>Cakupan tribulan dibandingkan dengan target setahun, jadi satu tribulan yang berjalan sesuai rencana bernilai sekitar 25%.</li></ul></section>
+    <section class="card"><h3>Klaster 1 (Manajemen)</h3><ul><li>Pilih bulan di kanan atas, lalu beri nilai <b>0, 4, 7, atau 10</b> pada tiap indikator.</li><li>Arti tiap nilai tampil setelah nama indikator diketuk.</li><li>Nilai tribulan memakai isian terakhir sampai akhir tribulan itu. Indikator yang belum pernah diisi dihitung 0.</li></ul></section>
+    <section class="card"><h3>Klaster 2, 3, 4, 5 (Pelayanan)</h3><ul><li>Admin klaster mengisi <b>total sasaran</b> setahun di awal tahun.</li><li>Anggota mengisi <b>pencapaian</b> tiap bulan. Tulis jumlah bulan itu saja, bukan akumulasi.</li><li>Target sasaran dan cakupan dihitung otomatis.</li><li>Untuk stunting, underweight, wasting, dan KB aktif, tulis jumlah keadaan bulan itu. Yang dipakai adalah isian terakhir, bukan penjumlahan.</li><li>Untuk stunting, merokok, dan penggunaan obat, makin rendah hasilnya makin baik nilainya.</li><li>Cakupan tribulan dibandingkan dengan seperempat target setahun, dan semester dengan separuhnya. Tribulan yang berjalan sesuai rencana bernilai 100%.</li></ul></section>
     <section class="card"><h3>Rekapitulasi</h3><p class="small">Terisi otomatis dari isian klaster. Tidak ada yang perlu diketik.</p></section>
     <section class="card"><h3>Verifikasi</h3><ul><li>Admin klaster wajib mengisi Analisa, Kesimpulan, Rencana Tindak Lanjut, dan Target Penyelesaian untuk semua baris klasternya, menyesuaikan Standar Akreditasi.</li><li>Contoh analisa: <i>${esc(CONTOH_VERIF.analisa)}</i></li><li>Contoh rencana: <i>${esc(CONTOH_VERIF.rtl)}</i></li></ul></section>
     <section class="card"><h3>Pengiriman laporan</h3><p class="small">Laporan PKP dikirim ke Dinas Kesehatan per tribulan, paling lambat <b>tanggal 5</b> bulan pertama tribulan berikutnya. Alamat pengiriman di file 2025: bit.ly/pelaporan-pkp2025. Tanyakan ke Dinkes bila alamat 2026 berbeda.</p></section></div>`,
@@ -731,7 +731,7 @@ function csvIsian() {
 function csvVerif() {
   const pi = PERIODE.findIndex(p => p.key === ui.periode);
   unduhCsv(`verifikasi-pkp-${ui.tahun}-${ui.periode}.csv`, [['No', 'Klaster', 'Target', 'Nilai', ...VF.map(f => f[1])],
-    ...rekapSaya().map(x => { const v = verifRow(x.kode); return [x.kode, x.nama, x.s === 1 ? '>8,4' : '>90%', fmtNilai(x.s, H().rekap[x.i][VERIF_KOLOM[pi]]), ...VF.map(([k]) => v[k])]; })]);
+    ...rekapSaya().map(x => { const v = verifRow(x.kode); return [x.kode, x.nama, x.s === 1 ? '>8,4' : '>90%', fmtNilai(x.s, H().rekap[x.i][pi]), ...VF.map(([k]) => v[k])]; })]);
 }
 
 /* ---------- Foto & berkas bukti ---------- */
